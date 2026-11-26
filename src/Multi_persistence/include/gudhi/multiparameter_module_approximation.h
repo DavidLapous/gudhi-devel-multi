@@ -20,6 +20,8 @@
 #ifndef GUDHI_MP_MULTIPARAM_MODULE_APPROX_H_
 #define GUDHI_MP_MULTIPARAM_MODULE_APPROX_H_
 
+#include <iostream>     // std::clog
+#include <algorithm>    // std::copy, std::max
 #include <cstddef>      // std::size_t
 #include <stdexcept>    // std::invalid_argument
 #include <type_traits>  // std::is_signed_v
@@ -40,7 +42,6 @@
 #include <gudhi/Multi_persistence/Box.h>
 #include <gudhi/Multi_persistence/Point.h>
 #include <gudhi/Multi_persistence/Module.h>
-#include <gudhi/Multi_persistence/utils.h>
 #include <gudhi/Slicer.h>
 
 namespace Gudhi {
@@ -117,12 +118,11 @@ class Multiparameter_module_approximator {
     _progress("Threshold to box:", thresholdToBox_);
   }
 
-  template <class MultiFiltrationValue, class PersistenceAlgorithm, class CoordinateRange = std::initializer_list<T>>
-  Module<T> compute_approximation(Slicer<MultiFiltrationValue, PersistenceAlgorithm>& slicer,
-                                  const CoordinateRange& basepoint, bool complete,
+  template <class Slice_query, class CoordinateRange = std::initializer_list<T>>
+  Module<T> compute_approximation(Slice_query& slicer, const CoordinateRange& basepoint, bool complete,
                                   [[maybe_unused]] int n_jobs = 0) const {
-    static_assert(std::is_same_v<typename MultiFiltrationValue::value_type, T>,
-                  "Slicer value type not compatible with class value type.");
+    if (!slicer.backend_options().vineyard)
+      throw std::invalid_argument("Module approximation requires an explicitly selected vineyard backend.");
 
     Module<T> out;
     const std::size_t numParameters = box_.get_number_of_coordinates();
@@ -131,17 +131,21 @@ class Multiparameter_module_approximator {
         std::invalid_argument("Base point must have as many coordinates than number of parameters at initialization."));
     if (numParameters == 0) return out;
 
+    // One native worker owns the initial pairing; each branch clones that pairing
+    // and retains its incremental vineyard order throughout its trajectory.
+    auto worker = slicer.fresh_worker();
+
 #ifdef GUDHI_USE_TBB
     // TODO: for now, only _approximate_module uses some parallelization, but it could be used a bit everywhere
     oneapi::tbb::task_arena arena(n_jobs);
     arena.execute([&]() {
-      _initialize_module(out, slicer, basepoint);
-      _approximate_module(out, slicer, basepoint);
+      _initialize_module(out, worker, basepoint);
+      _approximate_module(out, worker, basepoint);
       _clean_module(out, complete);
     });
 #else
-    _initialize_module(out, slicer, basepoint);
-    _approximate_module(out, slicer, basepoint);
+    _initialize_module(out, worker, basepoint);
+    _approximate_module(out, worker, basepoint);
     _clean_module(out, complete);
 #endif
 
@@ -194,11 +198,14 @@ class Multiparameter_module_approximator {
 
   template <typename... Args>
   void _progress(const Args&... args) const {
-    Gudhi::multi_persistence::print_progress(verbose_, std::forward<const Args&>(args)...);
+    if (verbose_) {
+      ((std::clog << args << " "), ...);
+      std::clog << "\n";
+    }
   }
 
-  template <class S, class CoordinateRange>
-  void _initialize_module(Module<T>& mod, S& slicer, const CoordinateRange& basepoint) const {
+  template <class Worker, class CoordinateRange>
+  void _initialize_module(Module<T>& mod, Worker& slicer, const CoordinateRange& basepoint) const {
     Line<T> currentLine(basepoint.begin(), basepoint.end(), direction_.begin(), direction_.end());
 
     _progress("First line basepoint", currentLine.base_point());
@@ -209,7 +216,7 @@ class Multiparameter_module_approximator {
     // fills the first barcode
     slicer.push_to(currentLine);
     slicer.initialize_persistence_computation(false);
-    auto barcode = slicer.template get_flat_barcode<true>();
+    auto barcode = slicer.template get_flat_barcode<true, T>();
     auto numBars = 0;
     for (const auto& b : barcode) numBars += b.size();
     mod.resize(numBars, box_.get_number_of_coordinates());
@@ -228,8 +235,8 @@ class Multiparameter_module_approximator {
     if (verbose_) timer.print();
   }
 
-  template <class S, class CoordinateRange>
-  void _approximate_module(Module<T>& mod, S& slicer, const CoordinateRange& basepoint) const {
+  template <class Worker, class CoordinateRange>
+  void _approximate_module(Module<T>& mod, Worker& slicer, const CoordinateRange& basepoint) const {
     const std::size_t numParameters = box_.get_number_of_coordinates();
     _progress("Computing mma...");
     Gudhi::Clock timer("Computing mma done");
@@ -242,7 +249,7 @@ class Multiparameter_module_approximator {
       if (!direction_.size() || direction_[i] > 0) {
         _progress("Face", i, " /", numParameters, "with grid size", gridSize_);
         _rec_approximate_module<0>(mod, Point_t(basepoint.begin(), basepoint.end()), i, numParameters - 1,
-                                   slicer.weak_copy());
+                                   slicer.clone());
       }
     }
 
@@ -271,13 +278,13 @@ class Multiparameter_module_approximator {
     if (verbose_) timer.print();
   }
 
-  template <int axis, class Slicer>
+  template <int axis, class Worker>
   void _rec_approximate_module(Module<T>& module, Point_t&& basepoint, std::size_t gridSizeIdx, int paramToIterate,
-                               Slicer&& currentPersistence) const {
+                               Worker&& currentPersistence) const {
     if (paramToIterate > axis && (static_cast<int>(gridSizeIdx) == paramToIterate || gridSize_[paramToIterate] == 0)) {
       // no need to copy basepoint, we just skip the dim here
       _rec_approximate_module<axis>(module, std::move(basepoint), gridSizeIdx, paramToIterate - 1,
-                                    std::forward<Slicer>(currentPersistence));
+                                    std::move(currentPersistence));
       return;
     }
 
@@ -290,9 +297,9 @@ class Multiparameter_module_approximator {
     }
   }
 
-  template <int axis, bool sign, class Slicer>
+  template <int axis, bool sign, class Worker>
   void _rec_iterate_over_lines(Module<T>& module, Point_t&& basepoint, std::size_t gridSizeIdx, int paramToIterate,
-                               Slicer& currentPersistence) const {
+                               Worker& currentPersistence) const {
     LineIterator<sign> line_iterator(std::move(basepoint), direction_, precision_,
                                      static_cast<int>(gridSizeIdx) == paramToIterate ? 0 : gridSize_[paramToIterate]);
 
@@ -305,19 +312,32 @@ class Multiparameter_module_approximator {
       // TODO : multithread, but needs matrix to be thread safe + put mutex on module
       const auto& currPoint = (*line_iterator).base_point();
       _rec_approximate_module<axis>(module, Point_t(currPoint), gridSizeIdx, paramToIterate - 1,
-                                    currentPersistence.weak_copy());
+                                    currentPersistence.clone());
       line_iterator.next(paramToIterate);
     }
   }
 
-  template <int axis, bool sign, class Slicer>
-  void _add_vineyard_trajectory_to_module(Module<T>& module, Slicer& slicer, LineIterator<sign>& line_iterator) const {
+  template <int axis, bool sign, class Worker>
+  void _add_vineyard_trajectory_to_module(Module<T>& module, Worker& slicer, LineIterator<sign>& line_iterator) const {
     // Line iterator should be on the biggest axis
+    std::vector<double> base;
+    std::vector<double> direction;
+    if constexpr (!std::is_same_v<T, double>) {
+      base.resize(box_.get_number_of_coordinates());
+      const auto& coordinates = (*line_iterator).direction();
+      direction.assign(coordinates.begin(), coordinates.end());
+    }
     while (!line_iterator.is_finished()) {
       const Line<T>& new_line = *(line_iterator.next(axis));
-      slicer.push_to(new_line);
+      if constexpr (std::is_same_v<T, double>) {
+        slicer.push_to(new_line);
+      } else {
+        const auto& coordinates = new_line.base_point();
+        std::copy(coordinates.begin(), coordinates.end(), base.begin());
+        slicer.push_to(base, direction);
+      }
       slicer.update_persistence_computation();
-      _add_barcode_to_module(module, new_line, slicer.template get_flat_barcode<true>());
+      _add_barcode_to_module(module, new_line, slicer.template get_flat_barcode<true, T>());
     };
   }
 
@@ -350,13 +370,12 @@ class Multiparameter_module_approximator {
  *
  * The algorithm is based on @cite mma.
  *
- * @tparam MultiFiltrationValue First template parameter of @ref Slicer.
- * @tparam PersistenceAlgorithm Second template parameter of @ref Slicer.
- * @tparam CoordinateRange Range of an arithmetic value convertible to @ref MultiFiltrationValue::value_type.
+ * @tparam T Signed numerical output type, deduced from @p precision independently of grade storage.
+ * @tparam CoordinateRange Range of an arithmetic value convertible to T.
  * Has to have a size(), begin() and end() method.
- * @tparam DirectionRange Range of an arithmetic value convertible to @ref MultiFiltrationValue::value_type.
+ * @tparam DirectionRange Range of an arithmetic value convertible to T.
  * Has to have a size(), begin() and end() method.
- * @param slicer @ref Slicer storing the multi-parameter filtration.
+ * @param slicer @ref Slicer storing the multi-parameter filtration, with a vineyard backend explicitly enabled.
  * @param precision Approximation error.
  * @param boxCorner1 First corner of the box in which to compute the module. Has to have as many coordinates
  * than parameters in @p slicer.
@@ -370,15 +389,13 @@ class Multiparameter_module_approximator {
  * @param verbose If true, outputs information and timings in `std::clog`. Default: false.
  * @param n_jobs If TBB is linked, allows to specify the number of threads that should be used for parallelization.
  * Default: -1.
- * @return @ref Module with template parameter @ref MultiFiltrationValue::value_type.
+ * @return @ref Module with template parameter T.
  */
-template <class MultiFiltrationValue, class PersistenceAlgorithm,
-          class CoordinateRange = std::initializer_list<typename MultiFiltrationValue::value_type>,
-          class DirectionRange = std::initializer_list<typename MultiFiltrationValue::value_type>>
-inline Module<typename MultiFiltrationValue::value_type> multiparameter_module_approximation(
-    Slicer<MultiFiltrationValue, PersistenceAlgorithm>& slicer, typename MultiFiltrationValue::value_type precision,
-    const CoordinateRange& boxCorner1, const CoordinateRange& boxCorner2, const DirectionRange& direction = {},
-    bool thresholdToBox = false, bool complete = true, bool verbose = false, [[maybe_unused]] int n_jobs = -1) {
+template <typename T, class CoordinateRange = std::initializer_list<T>, class DirectionRange = std::initializer_list<T>>
+Module<T> multiparameter_module_approximation(Slicer& slicer, T precision, const CoordinateRange& boxCorner1,
+                                              const CoordinateRange& boxCorner2, const DirectionRange& direction = {},
+                                              bool thresholdToBox = false, bool complete = true, bool verbose = false,
+                                              [[maybe_unused]] int n_jobs = -1) {
   GUDHI_CHECK(slicer.get_number_of_parameters() == boxCorner1.size(),
               std::invalid_argument("Box corners need to have as many coordinates than parameters in the slicer."));
 

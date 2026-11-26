@@ -17,230 +17,197 @@
 #ifndef GUDHI_MP_PERSISTENCE_INTERFACE_HOMOLOGY_H_INCLUDED
 #define GUDHI_MP_PERSISTENCE_INTERFACE_HOMOLOGY_H_INCLUDED
 
-#include <numeric>
-#include <utility>
-#include <vector>
-
-#include <boost/range/adaptor/transformed.hpp>
-
 #include <gudhi/Matrix.h>
-#include <gudhi/Multi_parameter_filtered_complex.h>
-#include <gudhi/Debug_utils.h>
+#include <gudhi/Multi_persistence/Persistence_backend_detail.h>
 
-namespace Gudhi {
-namespace multi_persistence {
+namespace Gudhi::multi_persistence {
 
-/**
- * @class Persistence_interface_homology Persistence_interface_homology.h \
- * gudhi/Multi_persistence/Persistence_interface_homology.h
- * @ingroup multi_persistence
- *
- * @brief Interface respecting the @ref PersistenceAlgorithm concept to use @ref Slicer with the homology
- * and representative cycle algorithms implemented in @ref Gudhi::persistence_matrix::Matrix.
- *
- * @tparam PosIdxPersistenceMatrixOptions Options respecting the
- * @ref Gudhi::persistence_matrix::PersistenceMatrixOptions concept such that
- * @ref Gudhi::persistence_matrix::PersistenceMatrixOptions::has_column_pairings is true. Is it also recommended
- * that @ref Gudhi::persistence_matrix::PersistenceMatrixOptions::Index and
- * @ref Gudhi::persistence_matrix::PersistenceMatrixOptions::Dimension correspond to the respective types in the used
- * @ref Slicer.
- * @tparam MultiFiltrationValue Value of @ref Slicer::Filtration_value.
- */
-template <class PosIdxPersistenceMatrixOptions, class MultiFiltrationValue>
-class Persistence_interface_homology {
+namespace detail {
+// The native R algorithm with flat clearing buckets: the provider's nested
+// buckets reserve the whole cell count for every degree. Compact dimensions and
+// prefix offsets keep scratch linear in cells plus distinct degrees.
+template <class Options>
+class Clearing_matrix : public Gudhi::persistence_matrix::Matrix<Options> {
+  using Base = Gudhi::persistence_matrix::Matrix<Options>;
+
  public:
-  using Options = PosIdxPersistenceMatrixOptions;            /**< Matrix options */
-  using Dimension = typename Options::Dimension;             /**< Dimension type */
-  using Index = typename Options::Index;                     /**< Index type */
-  using Complex = Multi_parameter_filtered_complex<MultiFiltrationValue, Index, Dimension>; /**< Complex type */
-  using Matrix = Gudhi::persistence_matrix::Matrix<Options>; /**< Matrix type */
-  using Map = std::vector<Index>;                            /**< Permutation map for filtration order */
-  using Bar = typename Matrix::Bar;                          /**< Bar type */
-  using Cycle = typename Matrix::Cycle;                      /**< Cycle type */
-  template <class Other_complex>
-  using As_type = Persistence_interface_homology<PosIdxPersistenceMatrixOptions,
-                                                 typename Other_complex::Filtration_value>; /**< This type. */
-
-  static constexpr auto nullDeath = Bar::inf;               /**< Death value of the barcode when the bar never died. */
-  static constexpr auto nullDimension = Matrix::template get_null_value<Dimension>(); /**< None value for dimension. */
-  static constexpr bool is_vine = false;                                              /**< False: no cheap update. */
-  /**
-   * @brief True if and only if PosIdxPersistenceMatrixOptions::can_retrieve_representative_cycles is true.
-   */
-  static constexpr bool has_rep_cycles = Options::can_retrieve_representative_cycles;
-
-  Persistence_interface_homology() : complex_(nullptr) {}
-
-  template <class Filtration_range>
-  Persistence_interface_homology(const Complex& cpx, const Filtration_range& filtrationValues, bool ignoreInf = false)
-      : complex_(&cpx), matrix_(filtrationValues.size()), order_(filtrationValues.size()) {
-    static_assert(Options::has_column_pairings, "Underlying matrix has to store barcode.");
-
-    _initialize_order(filtrationValues, ignoreInf);
-    _initialize_persistence();
-  }
-
-  Persistence_interface_homology(const Persistence_interface_homology& other) = default;
-
-  Persistence_interface_homology(Persistence_interface_homology&& other) noexcept
-      : complex_(std::exchange(other.complex_, nullptr)),
-        matrix_(std::move(other.matrix_)),
-        order_(std::move(other.order_)) {}
-
-  ~Persistence_interface_homology() = default;
-
-  Persistence_interface_homology& operator=(const Persistence_interface_homology& other) = default;
-
-  Persistence_interface_homology& operator=(Persistence_interface_homology&& other) noexcept {
-    complex_ = std::exchange(other.complex_, nullptr);
-    matrix_ = std::move(other.matrix_);
-    order_ = std::move(other.order_);
-    return *this;
-  }
-
-  // TODO: swap?
-
-  /**
-   * @brief The `ignoreInf` argument is not ignored for this class.
-   */
-  template <class Filtration_range>
-  void initialize(const Complex& cpx, const Filtration_range& filtrationValues, bool ignoreInf = false) {
-    complex_ = &cpx;
-    matrix_ = Matrix(filtrationValues.size());
-    order_.resize(filtrationValues.size());
-
-    _initialize_order(filtrationValues, ignoreInf);
-    _initialize_persistence();
-  }
-
-  /**
-   * @brief The `ignoreInf` argument is not ignored for this class.
-   */
-  template <class Filtration_range>
-  void update(const Filtration_range& filtrationValues, bool ignoreInf = false) {
-    GUDHI_CHECK(is_initialized(), std::logic_error("Barcode can not be updated uninitialized."));
-
-    initialize(*complex_, filtrationValues, ignoreInf);
-  }
-
-  [[nodiscard]] bool is_initialized() const { return complex_ != nullptr; }
-
-  const Map& get_current_order() const { return order_; }
-
-  auto get_barcode() {
-    GUDHI_CHECK(is_initialized(), std::logic_error("Barcode can not be computed uninitialized."));
-
-    const auto& barcode = matrix_.get_current_barcode();
-    return boost::adaptors::transform(barcode, [&](const Bar& bar) -> Bar {
-      return Bar(order_[bar.birth], bar.death == Bar::inf ? bar.death : order_[bar.death], bar.dim);
-    });
-  }
-
-  std::vector<Cycle> get_all_representative_cycles(bool update = true, Dimension dim = nullDimension) {
-    static_assert(has_rep_cycles, "`get_all_representative_cycles` is not enabled with the given options.");
-    GUDHI_CHECK(is_initialized(), std::logic_error("Representative cycles can not be computed uninitialized."));
-
-    if (update) matrix_.update_all_representative_cycles(dim);
-    const auto& cycles = matrix_.get_all_representative_cycles();
-    std::vector<Cycle> out;
-    if (dim == nullDimension) out.reserve(cycles.size());
-    // if update is false, there could be more than the right cycles in `cycles`
-    for (const auto& c : cycles) {
-      // c should never be empty
-      if (dim == nullDimension || matrix_.get_column_dimension(c[0]) == dim) {
-        out.emplace_back();
-        out.back().reserve(c.size());
-        std::transform(c.begin(), c.end(), std::back_inserter(out.back()), [&](Index i) {
-          return order_[i];
-        });
+  using Base::Base;
+  const typename Base::Barcode& get_current_barcode() {
+    if (reduced_) return barcode_;
+    const auto count = this->get_number_of_columns();
+    std::vector<std::size_t> offsets(static_cast<std::size_t>(this->get_max_dimension() + 2), 0);
+    for (Cell_id i = 0; i < count; ++i) ++offsets[this->get_column_dimension(i) + 1];
+    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+    auto next = offsets;
+    std::vector<Cell_id> columns(count);
+    for (Cell_id i = 0; i < count; ++i) columns[next[this->get_column_dimension(i)]++] = i;
+    std::vector<Cell_id> killers(count, missing_cell);
+    barcode_.reserve(count);
+    for (std::size_t degree = offsets.size() - 1; degree > 0; --degree) {
+      const auto dimension = static_cast<typename Base::Dimension>(degree - 1);
+      for (auto position = offsets[degree - 1]; position < offsets[degree]; ++position) {
+        Cell_id i = columns[position];
+        auto& column = this->get_column(i);
+        if (column.is_empty()) {
+          if (killers[i] == missing_cell) barcode_.emplace_back(i, missing_cell, dimension);
+          continue;
+        }
+        auto pivot = column.get_pivot();
+        while (pivot != missing_cell && killers[pivot] != missing_cell) {
+          column += this->get_column(killers[pivot]);
+          pivot = column.get_pivot();
+        }
+        if (pivot != missing_cell) {
+          killers[pivot] = i;
+          this->get_column(pivot).clear();
+          barcode_.emplace_back(pivot, i, dimension - 1);
+        } else {
+          column.clear();
+          barcode_.emplace_back(i, missing_cell, dimension);
+        }
       }
     }
-    return out;
-  }
-
-  auto get_representative_cycle(Index barcodeIndex, bool update = true) {
-    static_assert(has_rep_cycles, "`get_representative_cycle` is not enabled with the given options.");
-    GUDHI_CHECK(is_initialized(), std::logic_error("Representative cycles can not be computed uninitialized."));
-
-    const auto& bar = matrix_.get_current_barcode()[barcodeIndex];
-    if (update) matrix_.update_representative_cycle(bar);
-    const auto& cycle = matrix_.get_representative_cycle(bar);
-    return boost::adaptors::transform(cycle, [&](const Index& i) -> Index { return order_[i]; });
-  }
-
-  friend std::ostream& operator<<(std::ostream& stream, Persistence_interface_homology& pers) {
-    stream << "Matrix:\n";
-    stream << "[\n";
-    for (auto i = 0U; i < pers.matrix_.get_number_of_columns(); i++) {
-      stream << "[";
-      for (const auto& v : pers.matrix_.get_column(i)) stream << v << ", ";
-      stream << "]\n";
-    }
-    stream << "]\n";
-    stream << "Permutation:\n";
-    for (auto v : *pers.order_) {
-      stream << v << " ";
-    }
-    stream << "\n";
-
-    return stream;
+    reduced_ = true;
+    return barcode_;
   }
 
  private:
-  Complex const* complex_; /**< Pointer to complex. */
-  Matrix matrix_;
-  Map order_;
+  typename Base::Barcode barcode_;
+  bool reduced_ = false;
+};
+}  // namespace detail
 
-  template <class Filtration_range>
-  void _initialize_order(const Filtration_range& filtrationValues, bool ignoreInf) {
-    const auto& dimensions = complex_->get_dimensions();
+// Options vary only the persistence algorithm. No grade storage participates in
+// this implementation; bundled specializations are owned by backend source TUs.
+template <class PosIdxPersistenceMatrixOptions>
+class Persistence_interface_homology final : public detail::Backend_state {
+ public:
+  using Options = PosIdxPersistenceMatrixOptions;
+  using Matrix = std::conditional_t<Options::is_of_boundary_type && !Options::can_retrieve_representative_cycles,
+                                    detail::Clearing_matrix<Options>, Gudhi::persistence_matrix::Matrix<Options>>;
 
-    GUDHI_CHECK(complex_->get_boundaries().size() == dimensions.size(),
-                std::invalid_argument("Boundary and dimension range sizes are not matching."));
-    GUDHI_CHECK(complex_->get_boundaries().size() == filtrationValues.size(),
-                std::invalid_argument("Boundary and filtration value range sizes are not matching."));
+  Persistence_interface_homology() = default;
+  Persistence_interface_homology(const Persistence_interface_homology& other)
+      : Backend_state(other),
+        matrix_(other.matrix_ ? std::make_unique<Matrix>(*other.matrix_) : nullptr),
+        boundary_scratch_(other.boundary_scratch_),
+        barcode_slots_(other.barcode_slots_) {}
+  Persistence_interface_homology(Persistence_interface_homology&&) noexcept = default;
+  Persistence_interface_homology& operator=(const Persistence_interface_homology& other) {
+    if (this == &other) return *this;
+    Persistence_interface_homology copy(other);
+    return *this = std::move(copy);
+  }
+  Persistence_interface_homology& operator=(Persistence_interface_homology&& other) noexcept {
+    if (this == &other) return *this;
+    Backend_state::operator=(std::move(other));
+    matrix_ = std::move(other.matrix_);
+    boundary_scratch_ = std::move(other.boundary_scratch_);
+    barcode_slots_ = std::move(other.barcode_slots_);
+    return *this;
+  }
 
-    std::iota(order_.begin(), order_.end(), 0);
-    std::sort(order_.begin(), order_.end(), [&](Index i, Index j) {
-      if (ignoreInf) {
-        if (filtrationValues[i] != MultiFiltrationValue::T_inf && filtrationValues[j] == MultiFiltrationValue::T_inf)
-          return true;
-        // all elements at inf are considered equal
-        if (filtrationValues[i] == MultiFiltrationValue::T_inf) return false;
-      }
-      if (dimensions[i] < dimensions[j]) return true;
-      if (dimensions[i] > dimensions[j]) return false;
-      return filtrationValues[i] < filtrationValues[j];
-    });
-    if (ignoreInf) {
-      Index end = order_.size();
-      while (end > 0 && filtrationValues[order_[end - 1]] == MultiFiltrationValue::T_inf) --end;
-      order_.resize(end);
+  std::unique_ptr<Persistence_backend> clone() const override {
+    return std::make_unique<Persistence_interface_homology>(*this);
+  }
+  bool has_representatives() const noexcept override { return Options::can_retrieve_representative_cycles; }
+
+  void initialize(Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
+                  std::span<const std::uint8_t> present = {}) override {
+    if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
+    validate_arrivals(topology, arrivals, ignore_infinite, present);
+    set_topology(topology);
+    scalar_order(arrivals, ignore_infinite, present);
+    build_matrix();
+  }
+  void update(std::span<const double> arrivals, bool ignore_infinite,
+              std::span<const std::uint8_t> present = {}) override {
+    require_initialized();
+    validate_arrivals(topology_, arrivals, ignore_infinite, present);
+    scalar_order(arrivals, ignore_infinite, present);
+    build_matrix();
+  }
+  void reduce(Topology_view topology, Prepared_order_view prepared) override {
+    if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
+    validate_prepared(topology, prepared);
+    set_topology(topology);
+    order_.assign(prepared.cell_ids.begin(), prepared.cell_ids.end());
+    build_matrix();
+  }
+
+  void reduce_values(Topology_view topology, std::span<const double> arrivals) override {
+    initialize(topology, arrivals, true);
+  }
+
+  const std::vector<Endpoint_pair>& pairs() override {
+    require_initialized();
+    if (pairs_valid_) return pair_cache_;
+    const auto& barcode = matrix_->get_current_barcode();
+    // Clearing emits degree-major bars. Public ordinary slots remain ascending
+    // birth position, including representative queries on the same exact slots.
+    barcode_slots_.assign(order_.size(), detail::missing_cell);
+    for (std::size_t slot = 0; slot < barcode.size(); ++slot) {
+      const auto& bar = barcode[slot];
+      if (bar.birth >= order_.size()) throw std::logic_error("GUDHI returned a birth outside the active basis.");
+      barcode_slots_[bar.birth] = static_cast<Cell_id>(slot);
+    }
+    std::size_t count = 0;
+    for (Cell_id slot : barcode_slots_) {
+      if (slot == detail::missing_cell) continue;
+      const auto& bar = barcode[slot];
+      const bool essential = bar.death == Matrix::Bar::inf;
+      if (!essential && bar.death >= order_.size())
+        throw std::logic_error("GUDHI returned a death outside the active basis.");
+      const Cell_id birth = order_[bar.birth];
+      pair_cache_.push_back(
+          {birth, essential ? detail::missing_cell : order_[bar.death], essential, topology_.dimensions[birth], count});
+      barcode_slots_[count++] = slot;
+    }
+    barcode_slots_.resize(count);
+    pairs_valid_ = true;
+    return pair_cache_;
+  }
+
+  std::vector<Cell_id> representative_cycle(std::uint64_t bar_id, bool update) override {
+    require_initialized();
+    if constexpr (!Options::can_retrieve_representative_cycles) {
+      throw std::logic_error("The R matrix does not retain representative cycles; select RU or Chain.");
+    } else {
+      pairs();
+      if (bar_id >= pair_cache_.size()) throw std::out_of_range("Barcode slot is outside the current barcode.");
+      require_representative(static_cast<std::size_t>(bar_id), update);
+      const auto& bar = matrix_->get_current_barcode()[barcode_slots_[bar_id]];
+      if (update) matrix_->update_representative_cycle(bar);
+      const auto& cycle = matrix_->get_representative_cycle(bar);
+      std::vector<Cell_id> result;
+      result.reserve(cycle.size());
+      for (auto rank : cycle) result.push_back(order_.at(rank));
+      if (update) cache_representative(static_cast<std::size_t>(bar_id));
+      return result;
     }
   }
 
-  void _initialize_persistence() {
-    const auto& boundaryMatrix = complex_->get_boundaries();
-    const auto& dimensions = complex_->get_dimensions();
+ private:
+  std::unique_ptr<Matrix> matrix_;
+  std::vector<Cell_id> boundary_scratch_;
+  std::vector<Cell_id> barcode_slots_;
 
-    // simplex IDs need to be increasing in order, so the original ones cannot be used
-    Map orderInv(boundaryMatrix.size());
-    Map translatedBoundary;
-    Index id = 0;
-    for (auto i : order_) {
-      orderInv[i] = id;  // order is assumed to be a valid filtration
-      translatedBoundary.resize(boundaryMatrix[i].size());
-      for (Index j = 0; j < boundaryMatrix[i].size(); ++j) {
-        translatedBoundary[j] = orderInv[boundaryMatrix[i][j]];
-      }
-      std::sort(translatedBoundary.begin(), translatedBoundary.end());
-      matrix_.insert_boundary(id, translatedBoundary, dimensions[i]);
-      ++id;  // IDs corresponds to the indices in order_
+  void build_matrix() {
+    auto matrix = std::make_unique<Matrix>(static_cast<unsigned int>(order_.size()));
+    for (std::size_t rank = 0; rank < order_.size(); ++rank) {
+      Cell_id cell = order_[rank];
+      const auto boundary = topology_.boundary(cell);
+      boundary_scratch_.resize(boundary.size());
+      for (std::size_t i = 0; i < boundary.size(); ++i) boundary_scratch_[i] = inverse_[boundary[i]];
+      std::sort(boundary_scratch_.begin(), boundary_scratch_.end());
+      matrix->insert_boundary(static_cast<Cell_id>(rank), boundary_scratch_, compact_dimension(cell));
     }
+    matrix_ = std::move(matrix);
+    initialized_ = true;
+    invalidate_results();
   }
 };
 
-}  // namespace multi_persistence
-}  // namespace Gudhi
+}  // namespace Gudhi::multi_persistence
 
 #endif  // GUDHI_MP_PERSISTENCE_INTERFACE_HOMOLOGY_H_INCLUDED

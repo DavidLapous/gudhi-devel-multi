@@ -25,705 +25,265 @@
 #define GUDHI_MP_SLICER_HELPERS_H_
 
 #include <algorithm>
-#include <cstddef>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <numeric>
-#include <ostream>
-#include <fstream>
-#include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
-#include <limits>
-#include <iomanip>
 
 #ifdef GUDHI_USE_TBB
 #include <oneapi/tbb/enumerable_thread_specific.h>
 #include <oneapi/tbb/parallel_for.h>
+#include <oneapi/tbb/task_arena.h>
 #endif
 
-#include <boost/range/iterator_range_core.hpp>
-
-#include <gudhi/Debug_utils.h>
-#include <gudhi/simple_mdspan.h>
-#include <gudhi/Multi_parameter_filtered_complex.h>
-#include <gudhi/Bitmap_cubical_complex.h>
+#include <gudhi/Slicer.h>
 #include <gudhi/Simplex_tree.h>
+#include <gudhi/Multi_persistence/utils.h>
+#include <gudhi/Multi_persistence/complex_helpers.h>  // vertex reconstruction moved here in #69
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
-#include <gudhi/Multi_filtration/multi_filtration_conversions.h>
-#include <gudhi/Multi_persistence/Line.h>
-#include <gudhi/Multi_persistence/complex_helpers.h>
 
-namespace Gudhi {
-namespace multi_persistence {
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a complex for the scc format file given. Assumes that every index appearing in a boundary in the file
- * corresponds to a real line in the file (for example, the lowest dimension has always empty boundaries).
- *
- * @tparam MultiFiltrationValue Filtration value class respecting the @ref MultiFiltrationValue concept. It will be
- * used as filtration value type of the new complex.
- * @tparam I Index type for the complex. Default value: std::uint32_t.
- * @tparam D Dimension type for the complex. Default value: int.
- * @param inFilePath Path to scc file.
- * @param isRivetCompatible Set to true if the file is written such that Rivet can read it. See TODO ref.
- * Default value: false.
- * @param isReversed Set to true if the cells in the file are written in increasing dimension order instead of
- * the standard decreasing order. Default value: false.
- * @param shiftDimensions Indicates if there is a shift in the dimension written in the file: if the value is 0, it
- * means that the smallest dimension is 0, if the value is positive, the smallest dimension is assumed to be
- * `shiftDimensions` instead of 0, and if the value is negative, the `abs(shiftDimensions)` smallest dimensions in
- * the file are ignored and the smallest remaining dimension is interpreted as 0. Default value: 0.
- */
-template <class MultiFiltrationValue, typename I = std::uint32_t, typename D = int>
-inline Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> build_complex_from_scc_file(
-    const std::string& inFilePath, bool isRivetCompatible = false, bool isReversed = false, int shiftDimensions = 0) {
-  using Fil = MultiFiltrationValue;
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using Index = typename Complex::Index;
-
-  std::string line;
-  std::ifstream file(inFilePath);
-  unsigned int numberOfParameters;
-
-  if (!file.is_open()) {
-    // TODO: throw instead?
-    std::cerr << "Unable to open input file: " << inFilePath << '\n';
-    file.setstate(std::ios::failbit);
-    return Complex();
-  }
-
-  auto error = [&file](const std::string& msg) {
-    file.close();
-    throw std::invalid_argument(msg);
-  };
-  auto is_comment_or_empty_line = [](const std::string& line) -> bool {
-    size_t current = line.find_first_not_of(' ', 0);
-    if (current == std::string::npos) return true;  // is empty line
-    if (line[current] == '#') return true;          // is comment
-    return false;
-  };
-
-  while (getline(file, line, '\n') && is_comment_or_empty_line(line));
-  if (!file) error("Empty file!");
-
-  if (isRivetCompatible && line != "firep") error("Wrong file format. Should start with 'firep'.");
-  if (!isRivetCompatible && line != "scc2020") error("Wrong file format. Should start with 'scc2020'.");
-
-  while (getline(file, line, '\n') && is_comment_or_empty_line(line));
-  if (!file) error("Premature ending of the file. Stops before numbers of parameters.");
-
-  if (isRivetCompatible) {
-    numberOfParameters = 2;
-    getline(file, line, '\n');  // second rivet label
-  } else {
-    std::size_t current = line.find_first_not_of(' ', 0);
-    std::size_t next = line.find_first_of(' ', current);
-    numberOfParameters = std::stoi(line.substr(current, next - current));
-  }
-
-  while (getline(file, line, '\n') && is_comment_or_empty_line(line));
-  if (!file) error("Premature ending of the file. Not a single cell was specified.");
-
-  std::vector<unsigned int> counts;
-  Index numberOfCells = 0;
-  counts.reserve(line.size() + shiftDimensions);
-  std::size_t current = line.find_first_not_of(' ', 0);
-  if (shiftDimensions != 0 && isReversed && current != std::string::npos) {
-    if (shiftDimensions > 0) {
-      counts.resize(shiftDimensions, 0);
-    } else {
-      for (int i = shiftDimensions; i < 0 && current != std::string::npos; ++i) {
-        std::size_t next = line.find_first_of(' ', current);
-        current = line.find_first_not_of(' ', next);
-      }
-    }
-  }
-  while (current != std::string::npos) {
-    std::size_t next = line.find_first_of(' ', current);
-    counts.push_back(std::stoi(line.substr(current, next - current)));
-    numberOfCells += counts.back();
-    current = line.find_first_not_of(' ', next);
-  }
-  if (shiftDimensions != 0 && !isReversed) {
-    counts.resize(counts.size() + shiftDimensions, 0);
-  }
-
-  std::size_t dimIt = 0;
-  while (dimIt < counts.size() && counts[dimIt] == 0) ++dimIt;
-
-  if (dimIt == counts.size()) return Complex();
-
-  std::size_t shift = isReversed ? 0 : counts[dimIt];
-  unsigned int nextShift = isReversed ? 0 : (counts.size() - dimIt) == 1 ? 0 : counts[dimIt + 1];
-  unsigned int tmpNextShift = counts[dimIt];
-
-  auto get_boundary = [&isReversed, &numberOfCells](const std::string& line, std::size_t start,
-                                                    std::size_t shift) -> std::vector<Index> {
-    std::vector<Index> res;
-    res.reserve(line.size() - start);
-    std::size_t current = line.find_first_not_of(' ', start);
-    while (current != std::string::npos) {
-      std::size_t next = line.find_first_of(' ', current);
-      Index idx = std::stoi(line.substr(current, next - current)) + shift;
-      res.push_back(isReversed ? idx : numberOfCells - 1 - idx);
-      current = line.find_first_not_of(' ', next);
-    }
-    std::sort(res.begin(), res.end());
-    return res;
-  };
-  auto get_filtration_value = [numberOfParameters, &error](const std::string& line, std::size_t end) -> Fil {
-    std::vector<typename Fil::value_type> res;
-    res.reserve(end);
-    bool isPlusInf = true;
-    bool isMinusInf = true;
-    std::size_t current = line.find_first_not_of(' ', 0);
-    while (current < end) {
-      std::size_t next = line.find_first_of(' ', current);
-      res.push_back(std::stod(line.substr(current, next - current)));
-      if (isPlusInf && res.back() != Fil::T_inf) isPlusInf = false;
-      if (isMinusInf && res.back() != Fil::T_m_inf) isMinusInf = false;
-      current = line.find_first_not_of(' ', next);
-    }
-    if (isPlusInf) return Fil::inf(numberOfParameters);
-    if (isMinusInf) return Fil::minus_inf(numberOfParameters);
-    if (res.size() % numberOfParameters != 0) error("Wrong format. The number of parameters does not match.");
-    return Fil(res.begin(), res.end(), numberOfParameters);
-  };
-
-  typename Complex::Boundary_container boundaries(numberOfCells);
-  typename Complex::Dimension_container dimensions(numberOfCells);
-  typename Complex::Filtration_value_container filtrationValues(numberOfCells);
-  std::size_t i = 0;
-  // because of possible negative dimension shifts, the document should not always be read to the end
-  // therefore `dimIt < counts.size()` is also a stop condition
-  while (getline(file, line, '\n') && dimIt < counts.size()) {
-    if (!is_comment_or_empty_line(line)) {
-      std::size_t sep = line.find_first_of(';', 0);
-      filtrationValues[i] = get_filtration_value(line, sep);
-      boundaries[i] = get_boundary(line, sep + 1, shift);
-      dimensions[i] = isReversed ? dimIt : counts.size() - 1 - dimIt;
-
-      --counts[dimIt];
-      while (dimIt < counts.size() && counts[dimIt] == 0) {
-        ++dimIt;
-        if (dimIt != counts.size()) {
-          shift += nextShift;
-          nextShift = isReversed ? tmpNextShift : dimIt < counts.size() - 1 ? counts[dimIt + 1] : 0;
-          tmpNextShift = counts[dimIt];
-        }
-      }
-      ++i;
-    }
-  }
-
-  if (!isReversed) {  // to order by dimension
-    std::reverse(dimensions.begin(), dimensions.end());
-    std::reverse(boundaries.begin(), boundaries.end());
-    std::reverse(filtrationValues.begin(), filtrationValues.end());
-  }
-
-  file.close();
-
-  return Complex(std::move(boundaries), std::move(dimensions), std::move(filtrationValues));
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Writes the given complex into a file with scc format. Assumes that every index appearing in a boundary of
- * the complex corresponds to an existing index in the complex (for example, the lowest dimension has always empty
- * boundaries).
- *
- * @tparam MultiFiltrationValue Filtration value of the given complex.
- * @tparam I Index type of the complex.
- * @tparam D Dimension type of the complex.
- * @param outFilePath Path with file name into which to write.
- * @param complex Complex to write. Every index appearing in a boundary of the complex has to correspond to an existing
- * index in the complex
- * @param degree TODO Default value: -1.
- * @param rivetCompatible Set to true if the written file has to be Rivet compatible. Note that Rivet only accepts
- * bi-filtrations. Default value: false.
- * @param ignoreLastGenerators Set to true, if the generators with last dimension in the list should be ignored
- * (maximal dimension by default, minimal dimension if `reverse` is true). Default value: false.
- * @param stripComments Set to true, if no comment should be written in the file (comments are lines starting with `#`
- * and which are ignored when read). Default value: false.
- * @param reverse Set to true if the generators should be written in increasing order of dimension instead of
- * decreasing. Default value: false.
- */
-template <class MultiFiltrationValue, typename I, typename D>
-inline void write_complex_to_scc_file(const std::string& outFilePath,
-                                      const Multi_parameter_filtered_complex<MultiFiltrationValue, I, D>& complex,
-                                      int degree = -1, bool rivetCompatible = false, bool ignoreLastGenerators = false,
-                                      bool stripComments = false, bool reverse = false) {
-  if (!complex.is_ordered_by_dimension()) {
-    // other solution would be to call build_permuted_complex ourself, but this is a good way to make the
-    // user aware of it.
-    throw std::invalid_argument(
-        "The given complex has to be ordered by dimension. If it is not the case, call this method with "
-        "`build_permuted_complex(complex).first` or `build_permuted_complex(complex, permutation_by_dim)` instead.");
-    return;
-  }
-
-  unsigned int numberOfParameters = complex.num_parameters();
-
-  std::ofstream file(outFilePath);
-
-  if (rivetCompatible)
-    file << "firep\n";
-  else
-    file << "scc2020\n";
-
-  // TODO: change line for gudhi
-  if (!stripComments && !rivetCompatible)
-    file << "# This file was generated by multipers (https://github.com/DavidLapous/multipers).\n";
-
-  if (!stripComments && !rivetCompatible) file << "# Number of parameters\n";
-
-  if (rivetCompatible) {
-    GUDHI_CHECK(numberOfParameters == 2, "Rivet only handles bifiltrations.");
-    file << "Filtration 1\n";
-    file << "Filtration 2\n";
-  } else {
-    file << std::to_string(numberOfParameters) << "\n";
-  }
-
-  if (!stripComments) file << "# Sizes of generating sets\n";
-
-  using Fil = MultiFiltrationValue;
-
-  int maxDim = complex.get_max_dimension();
-  int minDim = maxDim;
-  const auto& dimensions = complex.get_dimensions();
-
-  std::vector<std::vector<std::size_t>> indicesByDim(maxDim + 1);
-  std::vector<std::size_t> shiftedIndices(complex.get_number_of_cycle_generators());
-  for (std::size_t i = 0; i < complex.get_number_of_cycle_generators(); ++i) {
-    auto dim = dimensions[i];
-    minDim = dim < minDim ? dim : minDim;
-    auto& atDim = indicesByDim[reverse ? dim : maxDim - dim];
-    shiftedIndices[i] = atDim.size();
-    atDim.push_back(i);
-  }
-  if (degree < 0) degree = minDim;
-  int minIndex = reverse ? degree - 1 : 0;
-  int maxIndex = reverse ? maxDim : maxDim - degree + 1;
-  maxIndex = std::max(maxIndex, -1);
-  if (ignoreLastGenerators) maxIndex--;
-  if (rivetCompatible) minIndex = maxIndex - 2;
-
-#ifdef DEBUG_TRACES
-  std::cout << "minDim = " << minDim << " maxDim = " << maxDim << " minIndex = " << minIndex
-            << " maxIndex = " << maxIndex << " degree = " << degree << std::endl;
-#endif
-
-  auto print_fil_values = [&](const Fil& fil) {
-    GUDHI_CHECK(fil.num_parameters() == numberOfParameters, "Filtration value has wrong number of parameters.");
-    for (unsigned int g = 0; g < fil.num_generators(); ++g) {
-      for (unsigned int p = 0; p < fil.num_parameters(); ++p) {
-        file << fil(g, p) << " ";
-      }
-    }
-  };
-
-  for (int i = std::min(0, minIndex); i < std::max(0, minIndex); ++i) file << 0 << " ";
-  for (int i = std::max(minIndex, 0); i <= std::min(maxDim, maxIndex); ++i) {
-    file << indicesByDim[i].size() << " ";
-  }
-  if (!rivetCompatible)
-    for (int i = maxIndex + 1; i <= maxDim; ++i) file << 0 << " ";
-  if (maxIndex > maxDim) file << 0;
-  file << "\n";
-
-  // Only 0s where written on the line before
-  if (maxIndex < 0) return;
-
-  file << std::setprecision(std::numeric_limits<typename Fil::value_type>::digits);
-
-  std::size_t startIndex = reverse ? minIndex + 1 : minIndex;
-  std::size_t endIndex = reverse ? maxIndex + 1 : maxIndex;
-  const auto& filtValues = complex.get_filtration_values();
-  const auto& boundaries = complex.get_boundaries();
-  int currDim;
-  if (reverse)
-    currDim = minIndex == -1 ? 0 : minIndex;
-  else
-    currDim = maxIndex == maxDim + 1 ? maxDim + 1 : maxDim;
-
-  if (reverse) {
-    if (!stripComments) file << "# Block of dimension " << currDim++ << "\n";
-    if (minIndex >= 0) {
-      for (auto index : indicesByDim[minIndex]) {
-        print_fil_values(filtValues[index]);
-        file << ";\n";
-      }
-    }
-  }
-  for (std::size_t i = startIndex; i < endIndex; ++i) {
-    if (!stripComments) {
-      file << "# Block of dimension " << currDim << "\n";
-      if (reverse)
-        ++currDim;
-      else
-        --currDim;
-    }
-    for (auto index : indicesByDim[i]) {
-      print_fil_values(filtValues[index]);
-      file << "; ";
-      for (auto b : boundaries[index]) file << shiftedIndices[b] << " ";
-      file << "\n";
-    }
-  }
-  if (!reverse) {
-    if (!stripComments) file << "# Block of dimension " << currDim << "\n";
-    if (maxIndex <= maxDim) {
-      for (auto index : indicesByDim[maxIndex]) {
-        print_fil_values(filtValues[index]);
-        file << ";\n";
-      }
-    }
-  }
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a complex from the given bitmap. The bitmap here is a grid where each node contains a 1-critical
- * filtration value, which will be interpreted as a vertex in a cubical complex. The filtration values of the higher
- * dimensional cells are deduced by taking at each parameter the maximal value of its facets at this parameter.
- *
- * Note that for the bitmap to represent a valid multi-parameter filtration, all filtration values have to have the
- * same number of parameters. The behaviour is undefined otherwise.
- *
- * @tparam OneCriticalMultiFiltrationValue Filtration value class respecting the @ref MultiFiltrationValue concept.
- * It will be used as filtration value type of the new complex.
- * @tparam I Index type for the complex. Default value: std::uint32_t.
- * @tparam D Dimension type for the complex. Default value: int.
- * @param vertexValues Bitmap with 1-critical filtration values. Represented as a single vector, the next input
- * parameter @p shape indicates the shape of the real bitmap.
- * @param shape Shape of the bitmap. E.g., if @p shape is \f$ {3, 4} \f$, then the bitmap is a \f$ (4 x 3) \f$ grid
- * with four lines and three columns. The vector @p vertexValues should then contain 12 elements: the three first
- * elements will be read as the first line, the three next elements as the second line etc. until having 4 lines.
- */
-template <class OneCriticalMultiFiltrationValue, typename I = std::uint32_t, typename D = int>
-inline Multi_parameter_filtered_complex<OneCriticalMultiFiltrationValue, I, D> build_complex_from_bitmap(
-    const std::vector<OneCriticalMultiFiltrationValue>& vertexValues, const std::vector<unsigned int>& shape) {
-  using Fil = OneCriticalMultiFiltrationValue;
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using Index = typename Complex::Index;
-  using Bitmap_cubical_complex_base = Gudhi::cubical_complex::Bitmap_cubical_complex_base<char>;
-  using Bitmap_cubical_complex = Gudhi::cubical_complex::Bitmap_cubical_complex<Bitmap_cubical_complex_base>;
-
-  if (shape.empty() || vertexValues.empty()) return Complex();
-
-  unsigned int numberOfParameters = vertexValues[0].num_parameters();
-
-  Bitmap_cubical_complex cub(shape, std::vector<char>(vertexValues.size()), false);
-
-  const unsigned int numberOfSimplices = cub.num_simplices();
-
-  typename Complex::Dimension_container dimensions(numberOfSimplices);
-  typename Complex::Boundary_container boundaries(numberOfSimplices);
-  unsigned int i = 0;
-  for (unsigned int d = 0; d < shape.size() + 1; ++d) {
-    for (auto sh : cub.skeleton_simplex_range(d)) {
-      cub.assign_key(sh, i);
-      dimensions[i] = d;
-      auto& col = boundaries[i];
-      for (auto b : cub.boundary_simplex_range(sh)) col.push_back(cub.key(b));
-      std::sort(col.begin(), col.end());
-      ++i;
-    }
-  }
-
-  std::vector<std::vector<Index>> vertices = get_vertices_from_ordered_boundaries<Index>(boundaries, dimensions);
-  typename Complex::Filtration_value_container filtrationValues(numberOfSimplices, Fil(numberOfParameters));
-  for (Index g = 0; g < numberOfSimplices; ++g) {
-    for (auto v : vertices[g]) {
-      for (Index p = 0; p < numberOfParameters; ++p) {
-        // 1-critical
-        filtrationValues[g](0, p) = std::max(filtrationValues[g](0, p), vertexValues[v](0, p));
-      }
-    }
-  }
-
-  return Complex(std::move(boundaries), std::move(dimensions), std::move(filtrationValues));
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a complex from the given simplex tree. The complex will be ordered by dimension.
- *
- * @note The key values in the simplex tree nodes will be overwritten.
- *
- * @tparam MultiFiltrationValue Class following the @ref MultiFiltrationValue concept.
- * @tparam SimplexTreeOptions Class following the @ref SimplexTreeOptions concept. Additionally, if
- * `SimplexTreeOptions::Filtration_value` and `MultiFiltrationValue` are not the same type, the `as_type` method of
- * `SimplexTreeOptions::Filtration_value` has to be able to copy the value as an `MultiFiltrationValue` type.
- * @tparam I Index type for the complex. Default value: std::uint32_t.
- * @tparam D Dimension type for the complex. Default value: int.
- * @param simplexTree Simplex tree to convert. The key values of the simplex tree will be overwritten.
- */
-template <class MultiFiltrationValue, class SimplexTreeOptions, typename I = std::uint32_t, typename D = int>
-inline Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> build_complex_from_simplex_tree(
-    Simplex_tree<SimplexTreeOptions>& simplexTree) {
-  // TODO: is_multi_filtration will discriminate all pre-made multi filtration classes, but not any user made
-  // class following the MultiFiltrationValue concept (as it was more thought for inner use). The tests should be
-  // re-thought or this one just removed.
-  static_assert(multi_filtration::detail::RangeTraits<MultiFiltrationValue>::is_multi_filtration,
-                "Target filtration value type has to correspond to the MultiFiltrationValue concept.");
-
-  using Complex = Multi_parameter_filtered_complex<MultiFiltrationValue, I, D>;
-
-  const unsigned int numberOfSimplices = simplexTree.num_simplices();
-
-  if (numberOfSimplices == 0) return Complex();
-
-  typename Complex::Dimension_container dimensions(numberOfSimplices);
-  typename Complex::Boundary_container boundaries(numberOfSimplices);
-  typename Complex::Filtration_value_container filtrationValues(numberOfSimplices);
-
-  unsigned int i = 0;
-  // keys for boundaries have to be assigned first as we cannot use filtration_simplex_range to ensure that a face
-  // appears before its cofaces.
-  for (auto sh : simplexTree.complex_simplex_range()) {
-    simplexTree.assign_key(sh, i);
-    dimensions[i] = simplexTree.dimension(sh);
-    ++i;
-  }
-
-  // Order simplices by dimension as an ordered Complex is more performant
-  std::vector<unsigned int> newToOldIndex(numberOfSimplices);
-  std::vector<unsigned int> oldToNewIndex(numberOfSimplices);
-  std::iota(newToOldIndex.begin(), newToOldIndex.end(), 0);
-  // stable sort to make the new complex more predicable and closer to a lexicographical sort in addition to dimension
-  std::stable_sort(newToOldIndex.begin(), newToOldIndex.end(),
-                   [&dimensions](unsigned int i, unsigned int j) { return dimensions[i] < dimensions[j]; });
-  // Is there a way to directly get oldToNewIndex without constructing newToOldIndex?
-  for (unsigned int k = 0; k < numberOfSimplices; ++k) {
-    oldToNewIndex[newToOldIndex[k]] = k;
-  }
-
-  for (auto sh : simplexTree.complex_simplex_range()) {
-    auto index = oldToNewIndex[simplexTree.key(sh)];
-    dimensions[index] = simplexTree.dimension(sh);
-    if constexpr (std::is_same_v<MultiFiltrationValue, typename SimplexTreeOptions::Filtration_value>) {
-      filtrationValues[index] = simplexTree.filtration(sh);
-    } else {
-      filtrationValues[index] = simplexTree.filtration(sh).template as_type<MultiFiltrationValue>();
-    }
-    typename Complex::Boundary boundary(dimensions[index] == 0 ? 0 : dimensions[index] + 1);
-    unsigned int j = 0;
-    for (auto b : simplexTree.boundary_simplex_range(sh)) {
-      boundary[j] = oldToNewIndex[simplexTree.key(b)];
-      ++j;
-    }
-    std::sort(boundary.begin(), boundary.end());
-    boundaries[index] = std::move(boundary);
-  }
-
-  return Complex(std::move(boundaries), std::move(dimensions), std::move(filtrationValues));
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a slicer for the scc format file given. Assumes that every index appearing in a boundary in the file
- * corresponds to a real line in the file (for example, the lowest dimension has always empty boundaries).
- * See @ref Slicer::write_slicer_to_scc_file "write_slicer_to_scc_file" to write a slicer into a scc format file.
- *
- * @tparam Slicer The @ref Slicer class with any valid template combination.
- * @param inFilePath Path to scc file.
- * @param isRivetCompatible Set to true if the file is written such that Rivet can read it. See TODO ref.
- * Default value: false.
- * @param isReversed Set to true if the cells in the file are written in increasing dimension order instead of
- * the standard decreasing order. Default value: false.
- * @param shiftDimensions Indicates if there is a shift in the dimension written in the file: if the value is 0, it
- * means that the smallest dimension is 0, if the value is positive, the smallest dimension is assumed to be
- * `shiftDimensions` instead of 0, and if the value is negative, the `abs(shiftDimensions)` smallest dimensions in
- * the file are ignored and the smallest remaining dimension is interpreted as 0. Default value: 0.
- */
-template <class Slicer>
-inline Slicer build_slicer_from_scc_file(const std::string& inFilePath, bool isRivetCompatible = false,
-                                         bool isReversed = false, int shiftDimensions = 0) {
-  auto cpx = build_complex_from_scc_file<typename Slicer::Filtration_value, typename Slicer::Index,
-                                         typename Slicer::Dimension>(inFilePath, isRivetCompatible, isReversed,
-                                                                     shiftDimensions);
-  return Slicer(std::move(cpx));
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a slicer from the given bitmap. The bitmap here is a grid where each node contains a 1-critical
- * filtration value, which will be interpreted as a vertex in a cubical complex. The filtration values of the higher
- * dimensional cells are deduced by taking at each parameter the maximal value of its facets at this parameter.
- *
- * Note that for the bitmap to represent a valid multi-parameter filtration, all filtration values have to have the
- * same number of parameters. The behaviour is undefined otherwise.
- *
- * @tparam Slicer The @ref Slicer class with any valid template combination.
- * @param vertexValues Bitmap with 1-critical filtration values. Represented as a single vector, the next input
- * parameter @p shape indicates the shape of the real bitmap.
- * @param shape Shape of the bitmap. E.g., if @p shape is \f$ {3, 4} \f$, then the bitmap is a \f$ (4 x 3) \f$ grid
- * with four lines and three columns. The vector @p vertexValues should then contain 12 elements: the three first
- * elements will be read as the first line, the three next elements as the second line etc. until having 4 lines.
- */
-template <class Slicer>
-inline Slicer build_slicer_from_bitmap(const std::vector<typename Slicer::Filtration_value>& vertexValues,
-                                       const std::vector<unsigned int>& shape) {
-  auto cpx =
-      build_complex_from_bitmap<typename Slicer::Filtration_value, typename Slicer::Index, typename Slicer::Dimension>(
-          vertexValues, shape);
-  return Slicer(std::move(cpx));
-}
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Builds a slicer from the given simplex tree. The inner complex will be ordered by dimension.
- *
- * @tparam Slicer The @ref Slicer class with any valid template combination.
- * @tparam SimplexTreeOptions Class following the @ref SimplexTreeOptions concept such that
- * @ref SimplexTreeOptions::Filtration_value follows the @ref MultiFiltrationValue concept.
- * @param simplexTree Simplex tree to convert.
- */
-template <class Slicer, class SimplexTreeOptions>
-inline Slicer build_slicer_from_simplex_tree(Simplex_tree<SimplexTreeOptions>& simplexTree) {
-  auto cpx = build_complex_from_simplex_tree<typename Slicer::Filtration_value, SimplexTreeOptions,
-                                             typename Slicer::Index, typename Slicer::Dimension>(simplexTree);
-  return Slicer(std::move(cpx));
-}
-
+namespace Gudhi::multi_filtration {
+template <class StoragePolicy, bool Co, bool Ensure1Criticality>
+class Multi_parameter_filtration_value;
+template <class T>
+class Flat_array_filtration;
+template <class T>
+class Nested_array_filtration;
+template <class T>
+class Degree_bifiltration;
+}  // namespace Gudhi::multi_filtration
+namespace Gudhi::multi_persistence {
 namespace detail {
+template <class T>
+constexpr Grade_scalar grade_scalar() {
+  if constexpr (std::is_same_v<T, std::int32_t>)
+    return Grade_scalar::Int32;
+  else if constexpr (std::is_same_v<T, std::int64_t>)
+    return Grade_scalar::Int64;
+  else if constexpr (std::is_same_v<T, float>)
+    return Grade_scalar::Float32;
+  else {
+    static_assert(std::is_same_v<T, double>, "Unsupported grade scalar.");
+    return Grade_scalar::Float64;
+  }
+}
+template <class To, class From>
+To convert_grade(From value);
 
-/**
- * @ingroup multi_persistence
- * @private
- */
-template <bool idx, class U, class Slicer, class F>
-inline std::vector<typename Slicer::template Multi_dimensional_flat_barcode<U>> _persistence_on_slices(
-    Slicer& slicer, F&& ini_slicer, unsigned int size, [[maybe_unused]] bool ignoreInf = false) {
-  using Barcode = typename Slicer::template Multi_dimensional_flat_barcode<U>;
+#define GUDHI_DECLARE_GRADE_CONVERSIONS(To)                         \
+  extern template To convert_grade<To, std::int32_t>(std::int32_t); \
+  extern template To convert_grade<To, std::int64_t>(std::int64_t); \
+  extern template To convert_grade<To, float>(float);               \
+  extern template To convert_grade<To, double>(double);
 
-  if (size == 0) return {};
+GUDHI_DECLARE_GRADE_CONVERSIONS(std::int32_t)
+GUDHI_DECLARE_GRADE_CONVERSIONS(std::int64_t)
+GUDHI_DECLARE_GRADE_CONVERSIONS(float)
+GUDHI_DECLARE_GRADE_CONVERSIONS(double)
+#undef GUDHI_DECLARE_GRADE_CONVERSIONS
+}  // namespace detail
 
-  std::vector<Barcode> out(size);
+// Adapters materialize numeric values only at interchange boundaries; the chain itself
+// is the single immutable packed owner, never a filtration/backend template product.
+template <class Fil>
+Multi_parameter_filtered_complex complex_from_filtration_values(std::span<const std::vector<Cell_id>> boundaries,
+                                                                std::span<const Chain_dimension> dimensions,
+                                                                const std::vector<Fil>& values);
+template <class Fil>
+Multi_parameter_filtered_complex complex_from_filtration_values(Topology_view topology, const std::vector<Fil>& values);
+template <class Fil>
+std::vector<Fil> physical_filtration_values(const Multi_parameter_filtered_complex& source);
 
-  if constexpr (Slicer::Persistence::is_vine) {
-    std::forward<F>(ini_slicer)(slicer, 0);
-    slicer.initialize_persistence_computation(false);
-    out[0] = slicer.template get_flat_barcode<true, U, idx>();
-    for (auto i = 1U; i < size; ++i) {
-      std::forward<F>(ini_slicer)(slicer, i);
-      slicer.update_persistence_computation();
-      out[i] = slicer.template get_flat_barcode<true, U, idx>();
+// These interchange kernels have one instantiation owner in slicer_helpers.cpp.
+#define GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Storage, OneCritical)                                           \
+  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
+      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,                                       \
+      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
+                                                                           OneCritical>>&);                          \
+  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
+      Topology_view,                                                                                                 \
+      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
+                                                                           OneCritical>>&);                          \
+  extern template std::vector<                                                                                       \
+      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>     \
+  physical_filtration_values<                                                                                        \
+      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>(    \
+      const Multi_parameter_filtered_complex&);
+
+#define GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(Scalar)                    \
+  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, true)    \
+  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, false)   \
+  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Nested_array_filtration, false) \
+  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Degree_bifiltration, false)
+
+GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int32_t)
+GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int64_t)
+GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(float)
+GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(double)
+#undef GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS
+#undef GUDHI_DECLARE_FILTRATION_CONVERSIONS
+inline Multi_parameter_filtered_complex build_permuted_complex(const Multi_parameter_filtered_complex& source,
+                                                               const std::vector<Cell_id>& order) {
+  return source.permute(order).complex;
+}
+inline std::pair<Multi_parameter_filtered_complex, std::vector<Cell_id>> build_permuted_complex(
+    const Multi_parameter_filtered_complex& source) {
+  auto result = source.colex();
+  return {std::move(result.complex), std::move(result.new_to_old)};
+}
+Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, Grade_scalar scalar,
+                                                             Lifetime_storage storage, bool rivet = false,
+                                                             bool reverse = false, int shift_dimensions = 0);
+template <class Fil>
+Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, bool rivet = false,
+                                                             bool reverse = false, int shift_dimensions = 0) {
+  return build_complex_from_scc_file(
+      path, detail::grade_scalar<typename Fil::value_type>(),
+      Fil::ensures_1_criticality() ? Lifetime_storage::OneCritical : Lifetime_storage::MultiCritical, rivet, reverse,
+      shift_dimensions);
+}
+void write_complex_to_scc_file(const std::string& path, const Multi_parameter_filtered_complex& source, int degree = -1,
+                               bool rivet = false, bool ignore_last = false, bool strip_comments = false,
+                               bool reverse = false);
+char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source, char* start);
+const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination, const char* start);
+const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination,
+                                               std::span<const char> bytes);
+const char* deserialize_value_from_char_buffer(Slicer& destination, std::span<const char> bytes);
+std::size_t get_serialization_size_of(const Multi_parameter_filtered_complex& source);
+
+Multi_parameter_filtered_complex build_complex_from_bitmap(Grade_view vertex_values,
+                                                           const std::vector<unsigned int>& shape);
+template <class Fil>
+Multi_parameter_filtered_complex build_complex_from_bitmap(const std::vector<Fil>& vertex_values,
+                                                           const std::vector<unsigned int>& shape) {
+  using Scalar = typename Fil::value_type;
+  if (shape.empty() || vertex_values.empty()) return {};
+  const auto parameters = vertex_values.front().num_parameters();
+  std::vector<Scalar> payload;
+  if (parameters && vertex_values.size() > payload.max_size() / parameters)
+    throw std::overflow_error("Bitmap grade payload exceeds native capacity.");
+  payload.reserve(vertex_values.size() * parameters);
+  for (const auto& row : vertex_values) {
+    if (row.num_generators() != 1 || row.num_parameters() != parameters)
+      throw std::invalid_argument("Bitmap requires one-critical values with a common width.");
+    for (std::size_t p = 0; p < parameters; ++p) payload.push_back(row(0, p));
+  }
+  const Grade_view values{detail::grade_scalar<Scalar>(),
+                          Grade_encoding::Physical,
+                          Lifetime_storage::OneCritical,
+                          payload.data(),
+                          payload.size(),
+                          vertex_values.size(),
+                          parameters,
+                          {}};
+  return build_complex_from_bitmap(values, shape);
+}
+template <class Fil, class Options>
+Multi_parameter_filtered_complex build_complex_from_simplex_tree(Simplex_tree<Options>& tree) {
+  if (tree.num_simplices() == 0) return {};
+  std::vector<Chain_dimension> dimensions(tree.num_simplices());
+  std::vector<std::vector<Cell_id>> boundaries(tree.num_simplices());
+  std::vector<Fil> values(tree.num_simplices());
+  Cell_id id = 0;
+  for (auto simplex : tree.complex_simplex_range()) {
+    tree.assign_key(simplex, id);
+    dimensions[id++] = tree.dimension(simplex);
+  }
+  std::vector<Cell_id> order(tree.num_simplices()), inverse(tree.num_simplices());
+  std::iota(order.begin(), order.end(), 0);
+  std::stable_sort(order.begin(), order.end(), [&](Cell_id a, Cell_id b) { return dimensions[a] < dimensions[b]; });
+  for (Cell_id i = 0; i < order.size(); ++i) inverse[order[i]] = i;
+  for (auto simplex : tree.complex_simplex_range()) {
+    const auto index = inverse[tree.key(simplex)];
+    dimensions[index] = tree.dimension(simplex);
+    if constexpr (std::is_same_v<Fil, typename Options::Filtration_value>)
+      values[index] = tree.filtration(simplex);
+    else
+      values[index] = tree.filtration(simplex).template as_type<Fil>();
+    for (auto face : tree.boundary_simplex_range(simplex)) boundaries[index].push_back(inverse[tree.key(face)]);
+    std::sort(boundaries[index].begin(), boundaries[index].end());
+  }
+  return complex_from_filtration_values(boundaries, dimensions, values);
+}
+template <class Fil>
+Slicer build_slicer_from_scc_file(const std::string& path, bool rivet = false, bool reverse = false,
+                                  int shift_dimensions = 0, Backend_options options = {}) {
+  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions), options);
+}
+template <class Fil>
+Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vector<unsigned int>& shape,
+                                Backend_options options = {}) {
+  return Slicer(build_complex_from_bitmap(values, shape), options);
+}
+template <class Fil, class Options>
+Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree, Backend_options options = {}) {
+  return Slicer(build_complex_from_simplex_tree<Fil>(tree), options);
+}
+namespace detail {
+template <bool indices, class U, class Worker, class Initialize>
+auto _persistence_on_slices(Worker& source, Initialize&& initialize, unsigned int count, bool ignore_infinite = false)
+    -> std::vector<typename Worker::template Multi_dimensional_flat_barcode<U>> {
+  using Barcode = typename Worker::template Multi_dimensional_flat_barcode<U>;
+  std::vector<Barcode> output(count);
+  if (!count) return output;
+  if (source.backend_options().vineyard) {
+    initialize(source, 0);
+    source.initialize_persistence_computation(false);
+    output[0] = source.template get_flat_barcode<true, U, indices>();
+    for (unsigned int i = 1; i < count; ++i) {
+      initialize(source, i);
+      source.update_persistence_computation();
+      output[i] = source.template get_flat_barcode<true, U, indices>();
     }
   } else {
 #ifdef GUDHI_USE_TBB
-    tbb::enumerable_thread_specific<typename Slicer::Thread_safe> threadLocals(slicer.weak_copy());
-    tbb::parallel_for(static_cast<unsigned int>(0), size, [&](const unsigned int& i) {
-      typename Slicer::Thread_safe& s = threadLocals.local();
+    tbb::enumerable_thread_specific<Thread_safe_slicer> workers([&] { return source.clone().fresh(); });
+    tbb::parallel_for(0U, count, [&](unsigned int i) {
+      auto& worker = workers.local();
       tbb::this_task_arena::isolate([&] {
-        std::forward<F>(ini_slicer)(s, i);  // includes another tbb::parallel_for, so needs to be isolated because of s
-        s.initialize_persistence_computation(ignoreInf);
-        out[i] = s.template get_flat_barcode<true, U, idx>();
+        initialize(worker, i);
+        worker.initialize_persistence_computation(ignore_infinite);
+        output[i] = worker.template get_flat_barcode<true, U, indices>();
       });
     });
 #else
-    for (auto i = 0U; i < size; ++i) {
-      std::forward<F>(ini_slicer)(slicer, i);
-      slicer.initialize_persistence_computation(ignoreInf);
-      out[i] = slicer.template get_flat_barcode<true, U, idx>();
+    for (unsigned int i = 0; i < count; ++i) {
+      initialize(source, i);
+      source.initialize_persistence_computation(ignore_infinite);
+      output[i] = source.template get_flat_barcode<true, U, indices>();
     }
 #endif
   }
-
-  return out;
+  return output;
 }
-
 }  // namespace detail
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Returns the barcodes of all the given lines. A line is represented as a pair with the first element being
- * a point on the line and the second element a vector giving the positive direction of the line. The direction
- * container can be empty: then the slope is assumed to be 1.
- *
- * @tparam U Type of filtration values in the output barcode.
- * @tparam idx If true, the complex indices instead of the actual filtration values are used for the bars. It is
- * recommended to use an integer type for `U` in that case. Default value: false.
- * @tparam Slicer Either @ref Slicer or @ref Thread_safe_slicer class with any valid template combination.
- * @tparam PointRange Range with size() and operator[] method. The operator[] method must return a
- * type with the same methods and an arithmetic value type. Default: std::vector<std::vector<int>>.
- * @tparam DirectionRange Range with size() and operator[] method. The operator[] method must return a
- * type with the same methods and an arithmetic value type. Default: std::vector<std::vector<int>>.
- * @param slicer Slicer from which to compute persistence.
- * @param basePoints Vector of base points for the lines. The dimension of a point has to correspond to the number
- * of parameters in the slicer.
- * @param directions Vector of directions for the lines. A direction has to have the same dimension than a point.
- * Can be empty, then the slope is assumed to be 1.
- * @param ignoreInf If true, all cells at infinity filtration values are ignored when computing, resulting
- * potentially in less storage use and better performance. But the parameter will be ignored if
- * PersistenceAlgorithm::is_vine is true. Default value: false.
- */
-template <class U, bool idx = false, class Slicer, class PointRange = std::vector<std::vector<int>>,
-          class DirectionRange = std::vector<std::vector<int>>>
-inline std::vector<typename Slicer::template Multi_dimensional_flat_barcode<U>> persistence_on_slices(
-    Slicer& slicer, const PointRange& basePoints, const DirectionRange& directions, bool ignoreInf = false) {
-  if (basePoints.size() == 0) return {};
-
-  GUDHI_CHECK(directions.size() == 0 || directions.size() == basePoints.size(),
-              "There should be as many directions than base points.");
-  GUDHI_CHECK(basePoints[0].size() == slicer.get_number_of_parameters(),
-              "There should be as many directions than base points.");
-
-  using T = std::decay_t<decltype(basePoints[0][0])>;
-
-  return detail::_persistence_on_slices<idx, U>(
-      slicer,
-      [&](auto& s, std::size_t i) {
-        if (directions.size() == 0)
-          s.push_to(Line<T>(basePoints[i]));
+template <class U, bool indices = false, class Worker, class Points, class Directions>
+auto persistence_on_slices(Worker& source, const Points& points, const Directions& directions,
+                           bool ignore_infinite = false) {
+  if (directions.size() && directions.size() != points.size())
+    throw std::invalid_argument("There should be as many directions as base points.");
+  return detail::_persistence_on_slices<indices, U>(
+      source,
+      [&](auto& worker, std::size_t i) {
+        using Scalar = std::decay_t<decltype(points[i][0])>;
+        if (directions.empty())
+          worker.push_to(Line<Scalar>(points[i]));
         else
-          s.push_to(Line<T>(basePoints[i], directions[i]));
+          worker.push_to(Line<Scalar>(points[i], directions[i]));
       },
-      basePoints.size(), ignoreInf);
+      points.size(), ignore_infinite);
 }
-
-/**
- * @ingroup multi_persistence
- *
- * @brief Returns the barcodes of all the given slices.
- *
- * @tparam U Type of filtration values in the output barcode.
- * @tparam idx If true, the complex indices instead of the actual filtration values are used for the bars. It is
- * recommended to use an integer type for `U` in that case. Default value: false.
- * @tparam Slicer Either @ref Slicer or @ref Thread_safe_slicer class with any valid template combination.
- * @tparam SliceRange Range with size() and operator[] method. The operator[] method must return a
- * type with the same methods and a value type convertible to @ref Slicer::value_type.
- * Default: std::vector<std::vector<int>>.
- * @param slicer Slicer from which to compute persistence.
- * @param slices Vector of slices. A slice has to has as many elements than cells in the slicer.
- * @param ignoreInf If true, all cells at infinity filtration values are ignored when computing, resulting
- * potentially in less storage use and better performance. But the parameter will be ignored if
- * PersistenceAlgorithm::is_vine is true. Default value: false.
- */
-template <class U, bool idx = false, class Slicer, class SliceRange = std::vector<std::vector<int>>>
-inline std::vector<typename Slicer::template Multi_dimensional_flat_barcode<U>> persistence_on_slices(
-    Slicer& slicer, const SliceRange& slices, bool ignoreInf = false) {
-  GUDHI_CHECK(slices.size() == 0 || slices[0].size() == slicer.get_number_of_cycle_generators(),
-              "There should be as many elements in a slice than cells in the slicer.");
-
-  return detail::_persistence_on_slices<idx, U>(
-      slicer, [&](auto& s, std::size_t i) { s.set_slice(slices[i]); }, slices.size(), ignoreInf);
+template <class U, bool indices = false, class Worker, class Slices>
+auto persistence_on_slices(Worker& source, const Slices& slices, bool ignore_infinite = false) {
+  return detail::_persistence_on_slices<indices, U>(
+      source, [&](auto& worker, std::size_t i) { worker.set_slice(slices[i]); }, slices.size(), ignore_infinite);
 }
-
-}  // namespace multi_persistence
-}  // namespace Gudhi
+}  // namespace Gudhi::multi_persistence
 
 #endif  // GUDHI_MP_SLICER_HELPERS_H_

@@ -18,413 +18,218 @@
 #ifndef GUDHI_MP_THREAD_SAFE_SLICER_H_INCLUDED
 #define GUDHI_MP_THREAD_SAFE_SLICER_H_INCLUDED
 
-#include <ostream>
+#include <algorithm>
+#include <cmath>
+#include <array>
+#include <cstdint>
+#include <initializer_list>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include <gudhi/Multi_persistence/Line.h>
+#include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_persistence/Box.h>
+#include <gudhi/Multi_persistence/Line.h>
+#include <gudhi/Multi_persistence/Persistence_backend.h>
+#include <gudhi/persistence_interval.h>
 
-namespace Gudhi {
-namespace multi_persistence {
+namespace Gudhi::multi_persistence {
+class Slicer;
 
-/**
- * @class Thread_safe_slicer Thread_safe_slicer.h gudhi/Thread_safe_slicer.h
- * @ingroup multi_persistence
- *
- * @brief A more or less "thread safe version" of @ref Slicer. Gives access to all its const methods and persistence
- * related methods. Each instance will store a pointer to the original slicer, but will have its own copies of all
- * persistence related containers. It corresponds therefore more to a "light/week copy" of a slicer.
- *
- * @tparam Slicer Underlying @ref Slicer type.
- */
-template <class Slicer>
-class Thread_safe_slicer : private Slicer {
+struct Persistence_pairs {
+  std::vector<Cell_id> birth_cell_ids;
+  std::vector<Cell_id> death_cell_ids;
+  std::vector<std::uint8_t> essential_death_mask;
+  std::vector<Chain_dimension> homological_degrees;
+  std::vector<std::uint64_t> bar_ids;
+  std::uint64_t query_id = 0;
+};
+
+/** Owning native query worker. Distinct workers may run concurrently; calls on
+ * one mutable worker must be serialized. Copies clone query state, not chains. */
+class Thread_safe_slicer {
  public:
-  using Persistence = typename Slicer::Persistence;           /**< Persistence algorithm type. */
-  using Filtration_value = typename Slicer::Filtration_value; /**< Filtration value type. */
-  using value_type = typename Slicer::value_type;             /**< Numerical filtration value element type. */
-  using Complex = typename Slicer::Complex;                   /**< Complex type. */
-  using Index = typename Slicer::Index;                       /**< Complex index type. */
-  using Dimension = typename Slicer::Dimension;               /**< Dimension type. */
-  template <typename Value = value_type>
-  using Bar = typename Slicer::template Bar<Value>;           /**< Bar type. */
-  /**
-   * @brief Barcode type. A vector of @ref Bar, a tuple like structure containing birth, death and dimension of a bar.
-   */
-  template <typename Value = value_type>
-  using Barcode = typename Slicer::template Barcode<Value>;
-  /**
-   * @brief Flat barcode type. All bars are represented by a birth and a death value stored respectively at even and
-   * odd indices of the vector.
-   */
-  template <typename Value = value_type>
-  using Flat_barcode = typename Slicer::template Flat_barcode<Value>;
-  /**
-   * @brief Barcode ordered by dimension type. A vector which has at index \f$ d \f$ the @ref Barcode of dimension
-   * \f$ d \f$.
-   */
-  template <typename Value = value_type>
-  using Multi_dimensional_barcode = typename Slicer::template Multi_dimensional_barcode<Value>;
-  /**
-   * @brief Flat barcode ordered by dimension type. A vector which has at index \f$ d \f$ the @ref Flat_barcode of
-   * dimension \f$ d \f$.
-   */
-  template <typename Value = value_type>
-  using Multi_dimensional_flat_barcode = typename Slicer::template Multi_dimensional_flat_barcode<Value>;
-  using Cycle = typename Slicer::Cycle;   /**< Cycle type. */
-  using Thread_safe = Thread_safe_slicer; /**< Thread safe slicer type. */
+  using value_type = double;
+  using Index = Cell_id;
+  using Dimension = Chain_dimension;
+  using Complex = Multi_parameter_filtered_complex;
+  using Cycle = std::vector<Cell_id>;
+  using Thread_safe = Thread_safe_slicer;
+  template <typename Value = double>
+  using Bar = Gudhi::persistence_matrix::Persistence_interval<Dimension, Value>;
+  template <typename Value = double>
+  using Barcode = std::vector<Bar<Value>>;
+  template <typename Value = double>
+  using Flat_barcode = std::vector<std::array<Value, 2>>;
+  template <typename Value = double>
+  using Multi_dimensional_barcode = std::vector<Barcode<Value>>;
+  template <typename Value = double>
+  using Multi_dimensional_flat_barcode = std::vector<Flat_barcode<Value>>;
 
-  // CONSTRUCTORS
+  explicit Thread_safe_slicer(Complex complex = {}, Backend_options options = {},
+                              Backend_factory factory = make_persistence_backend);
+  explicit Thread_safe_slicer(const Slicer& source);
+  Thread_safe_slicer(const Thread_safe_slicer& other);
+  Thread_safe_slicer(Thread_safe_slicer&& other) noexcept;
+  Thread_safe_slicer& operator=(const Thread_safe_slicer& other);
+  Thread_safe_slicer& operator=(Thread_safe_slicer&& other) noexcept;
+  ~Thread_safe_slicer();
+  void swap(Thread_safe_slicer& other) noexcept;
+  Thread_safe_slicer clone() const;
+  Thread_safe_slicer fresh() const;
 
-  /**
-   * @brief Constructor. Will store a pointer to the given slicer and copy all persistence related containers.
-   *
-   * @param slicer Original slicer.
-   */
-  Thread_safe_slicer(const Slicer& slicer)
-      : Slicer(slicer.get_slice(), slicer.get_persistence_algorithm()), slicer_(&slicer) {}
+  const Complex& get_filtered_complex() const noexcept { return complex_; }
+  const Complex& filtration() const noexcept { return complex_; }
+  std::size_t get_number_of_cycle_generators() const { return complex_.num_cells(); }
+  std::size_t get_number_of_parameters() const { return complex_.num_parameters(); }
+  Dimension get_max_dimension() const { return complex_.get_max_dimension(); }
+  std::span<const Dimension> get_dimensions() const { return complex_.get_dimensions(); }
+  Dimension get_dimension(Index cell) const;
+  std::span<const Index> get_boundary(Index cell) const { return complex_.topology_view().boundary(cell); }
+  Grade_view grade_view() const { return complex_.grade_view(); }
+  Topology_view topology_view() const { return complex_.topology_view(); }
+  const Backend_options& backend_options() const noexcept { return options_; }
+  Backend_factory backend_factory() const noexcept { return factory_; }
+  const Persistence_backend& get_persistence_algorithm() const;
+  const std::vector<Index>& get_current_order() const;
+  const std::vector<double>& get_slice() const noexcept { return slice_; }
+  std::vector<double>& get_slice() noexcept { return slice_; }
+  Box<double> get_bounding_box() const;
+  bool persistence_computation_is_initialized() const noexcept;
+  bool is_vineyard() const noexcept { return options_.vineyard; }
+  std::string backend() const;
 
-  /**
-   * @brief Copy constructor.
-   */
-  Thread_safe_slicer(const Thread_safe_slicer& slicer)
-      : Slicer(slicer.get_slice(), slicer.get_persistence_algorithm()), slicer_(slicer.slicer_) {}
-
-  /**
-   * @brief Move constructor.
-   */
-  Thread_safe_slicer(Thread_safe_slicer&& slicer) noexcept
-      : Slicer(std::move(slicer.slice_), std::move(slicer.persistence_)), slicer_(slicer.slicer_) {}
-
-  ~Thread_safe_slicer() = default;
-
-  /**
-   * @brief Assign operator.
-   */
-  Thread_safe_slicer& operator=(const Thread_safe_slicer& other) {
-    if (this == &other) return *this;
-
-    Slicer::slice_ = other.slice_;
-    Slicer::persistence_.reinitialize(slicer_->complex_, Slicer::generatorOrder_);
-    slicer_ = other.slicer_;
-
-    return *this;
+  void set_slice(std::span<const double> values);
+  template <class Array = std::initializer_list<double>>
+  void set_slice(const Array& values) {
+    if (values.size() != slice_.size()) throw std::invalid_argument("Slice size must equal the stored cell count.");
+    std::copy(values.begin(), values.end(), slice_.begin());
   }
-
-  /**
-   * @brief Move assign operator.
-   */
-  Thread_safe_slicer& operator=(Thread_safe_slicer&& other) noexcept = delete;
-
-  // ACCESS
-
-  /**
-   * @brief Returns a copy of this object.
-   */
-  Thread_safe weak_copy() const { return Thread_safe_slicer(*this); }
-
-  /**
-   * @brief Returns the number of generators in the stored module.
-   */
-  Index get_number_of_cycle_generators() const { return slicer_->get_number_of_cycle_generators(); }
-
-  /**
-   * @brief Returns the number of parameters of the stored filtration. If the module is empty, the number returned is 0.
-   */
-  Index get_number_of_parameters() const { return slicer_->get_number_of_parameters(); }
-
-  /**
-   * @brief Returns a const reference to the current permutation map, indicating in which order are the generators
-   * with respect to the current slice (i.e., \$f order[i] \$f corresponds to the index in the complex of the
-   * \$f i^{th} \$f generator in the filtration represented by the slice). It will be initialized with
-   * @ref initialize_persistence_computation.
-   *
-   * If `ignoreInf` was true when calling @ref initialize_persistence_computation, indices of generators at infinity
-   * are not stored in the container. That means that the size can be smaller than what
-   * @ref get_number_of_cycle_generators returns.
-   */
-  const std::vector<Index>& get_current_order() const { return Slicer::get_current_order(); }
-
-  /**
-   * @brief Returns a const reference to the current slice. It can be initialized or updated with @ref set_slice
-   * and @ref push_to.
-   */
-  const std::vector<value_type>& get_slice() const { return Slicer::get_slice(); }
-
-  /**
-   * @brief Returns a reference to the current slice. It can also be initialized or updated with @ref set_slice
-   * and @ref push_to.
-   */
-  std::vector<value_type>& get_slice() { return Slicer::get_slice(); }
-
-  /**
-   * @brief Returns a const reference to the class computing the persistence of the current slice. It will be
-   * initialized with @ref initialize_persistence_computation.
-   */
-  const Persistence& get_persistence_algorithm() const { return Slicer::get_persistence_algorithm(); }
-
-  /**
-   * @brief Returns two filtration values representing respectively the greatest common lower bound of all filtration
-   * values in the filtration and the lowest common upper bound of them.
-   */
-  Box<value_type> get_bounding_box() const { return slicer_->get_bounding_box(); }
-
-  /**
-   * @brief Returns a const reference to the filtration value container. A filtration value at index \$f i \$f
-   * correspond to the filtration value associated to the generators at index \$f i \$f.
-   */
-  const typename Complex::Filtration_value_container& get_filtration_values() const {
-    return slicer_->get_filtration_values();
-  }
-
-  /**
-   * @brief Returns a const reference to the filtration value associated to the generator at index \$f i \$f.
-   */
-  const Filtration_value& get_filtration_value(Index i) const { return slicer_->get_filtration_value(i); }
-
-  /**
-   * @brief Returns a const reference to the dimension container. A value at index \$f i \$f corresponds to the
-   * dimension of the generator at index \$f i \$f.
-   */
-  const std::vector<Dimension>& get_dimensions() const { return slicer_->get_dimensions(); }
-
-  /**
-   * @brief Returns the dimension of the generator at index \$f i \$f.
-   */
-  Dimension get_dimension(Index i) const { return slicer_->get_dimension(i); }
-
-  /**
-   * @brief Returns the maximal dimension of a generator in the module.
-   */
-  Dimension get_max_dimension() const { return slicer_->get_max_dimension(); }
-
-  /**
-   * @brief Returns a const reference to the boundary container. The element at index \$f i \$f corresponds to the
-   * boundary of the generator at index \$f i \$f.
-   */
-  const typename Complex::Boundary_container& get_boundaries() const { return slicer_->get_boundaries(); }
-
-  /**
-   * @brief Returns the boundary of the generator at index \$f i \$f.
-   */
-  const typename Complex::Boundary& get_boundary(Index i) const { return slicer_->get_boundary(i); }
-
-  // MODIFIERS
-
-  /**
-   * @brief Sets the current slice, that is the 1-parameter filtration values associated to each generator on that line.
-   * The value at \$f slice[i] \$f has to corresponds to the value for the generator at index \$f i \$f.
-   * One can also sets the slice directly from the line with @ref push_to.
-   *
-   * @tparam Array Container which can be converted into a vector of `T`.
-   */
-  template <class Array = std::initializer_list<value_type>>
-  void set_slice(const Array& slice) {
-    GUDHI_CHECK(slice.size() == slicer_->complex_.get_number_of_cycle_generators(),
-                std::invalid_argument("Slice should have the same size than the number of generators in the complex."));
-
-    Slicer::_set_slice(slice);
-  }
-
-  /**
-   * @brief Sets the current slice by computing the 1-parameter filtration values fo each generator on the given line.
-   *
-   * @tparam Line_like Any type convertible to a @ref Line class. Default value: `std::initializer_list<T>`.
-   */
-  template <class Line_like = std::initializer_list<value_type>>
-  void push_to(const Line_like& line) {
-    Slicer::_push_to(slicer_->complex_, Line<typename Line_like::value_type>(line));
-  }
-
-  /**
-   * @brief Sets the current slice by computing the 1-parameter filtration values fo each generator on the given line.
-   *
-   * @tparam U Template parameter of the given line.
-   */
+  void push_to(std::span<const double> base, std::span<const double> direction = {});
   template <class U>
   void push_to(const Line<U>& line) {
-    Slicer::_push_to(slicer_->complex_, line);
+    if constexpr (std::is_same_v<U, double>) {
+      push_to(std::span<const double>(line.base_point()), std::span<const double>(line.direction()));
+    } else {
+      const std::vector<double> base(line.base_point().begin(), line.base_point().end());
+      const std::vector<double> direction(line.direction().begin(), line.direction().end());
+      push_to(base, direction);
+    }
+  }
+  template <class Array = std::initializer_list<double>>
+  void push_to(const Array& base) {
+    push_to(Line<typename Array::value_type>(base));
   }
 
-  // PERSISTENCE
+  void initialize_persistence_computation(bool ignore_infinite = false);
+  void update_persistence_computation(bool ignore_infinite = false);
+  Persistence_pairs reduce(std::span<const Cell_id> order, std::span<const Slice_rank> groups);
+  Persistence_pairs reduce_values(std::span<const double> arrivals);
+  Persistence_pairs pairs();
+  std::vector<Cycle> representative_cycles(bool update = true, std::optional<Dimension> degree = std::nullopt);
+  Cycle representative_cycle(std::uint64_t bar_id, bool update = true);
+  std::vector<std::vector<Cycle>> get_representative_cycles(bool update = true);
+  std::vector<Cycle> get_representative_cycles_in_dim(Dimension degree, bool update = true);
+  Cycle get_most_persistent_cycle(Dimension degree = 1, bool update = true);
+  std::vector<Cycle> get_n_most_persistent_cycles(Dimension degree = 1, Index count = 1, bool update = true);
 
-  /**
-   * @brief Returns true if and only if @ref initialize_persistence_computation was properly called.
-   */
-  [[nodiscard]] bool persistence_computation_is_initialized() const {
-    return Slicer::persistence_computation_is_initialized();
+  template <bool by_dimension = true, typename Value = double, bool indices = false>
+  auto get_barcode(int max_dimension = -1) {
+    if (max_dimension < 0) max_dimension = get_max_dimension();
+    const auto& endpoints = endpoint_pairs();
+    if constexpr (by_dimension) {
+      Multi_dimensional_barcode<Value> output(max_dimension < 0 ? 0 : static_cast<std::size_t>(max_dimension) + 1);
+      for (const auto& pair : endpoints) {
+        if (pair.dimension > max_dimension) continue;
+        if (pair.dimension < 0) throw std::invalid_argument("Dimension-grouped barcodes require nonnegative degrees.");
+        const auto [birth, death] = interval_values<Value, indices>(pair);
+        output[pair.dimension].emplace_back(birth, death, pair.dimension);
+      }
+      return output;
+    } else {
+      Barcode<Value> output;
+      output.reserve(endpoints.size());
+      for (const auto& pair : endpoints) {
+        if (pair.dimension > max_dimension) continue;
+        const auto [birth, death] = interval_values<Value, indices>(pair);
+        output.emplace_back(birth, death, pair.dimension);
+      }
+      return output;
+    }
   }
-
-  /**
-   * @brief Initializes the persistence computation of the current slice. If the slice was not set properly as
-   * a valid 1-dimensional filtration, the behaviour is undefined.
-   *
-   * @param ignoreInf If true, all cells at infinity filtration values are ignored for the initialization, resulting
-   * potentially in less storage use and better performance. But note that this parameter can be potentially ignored
-   * if the update method of the template parameter @ref PersistenceAlgorithm does not permit this feature.
-   * Default value: false.
-   */
-  void initialize_persistence_computation(bool ignoreInf = false) {
-    Slicer::_initialize_persistence_computation(slicer_->complex_, ignoreInf);
-  }
-
-  /**
-   * @brief Updates the persistence barcode with the new slice. If @ref PersistenceAlgorithm is
-   * @ref Persistence_interface_vineyard "": will update everything necessary for the barcode without re-computing
-   * everything from scratch (contrary to @ref initialize_persistence_computation). Furthermore, it guarantees that
-   * the new barcode will "matches" the precedent one. TODO: explain exactly what it means and how to do the matching.
-   * For other @ref PersistenceAlgorithm "": more or less equivalent to @ref initialize_persistence_computation.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at least once before.
-   *
-   * @param ignoreInf If true, all cells at infinity filtration values are ignored in the filtration, resulting
-   * potentially in less storage use and better performance. But note that this parameter can be potentially ignored
-   * if the update method of the template parameter `PersistenceAlgorithm` does not permit this feature.
-   * Default value: false.
-   */
-  void update_persistence_computation(bool ignoreInf = false) { Slicer::update_persistence_computation(ignoreInf); }
-
-  /**
-   * @brief Returns the barcode of the current slice. The barcode format will change depending on the template values.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at some point before.
-   *
-   * @tparam byDim If true, the barcode is returned as @ref Multi_dimensional_barcode, otherwise as @ref Barcode.
-   * @tparam Value Type of the birth and death values.
-   * @param maxDim Maximal dimension to be included in the barcode. If negative, all dimensions are included.
-   * Default value: -1.
-   */
-  template <bool byDim = true, typename Value = value_type, bool idx = false>
-  auto get_barcode(int maxDim = -1) {
-    // complex in parent is empty, so maxDim needs to be initialized from the outside.
-    if (maxDim < 0) maxDim = slicer_->get_max_dimension();
-    return Slicer::template get_barcode<byDim, Value, idx>(maxDim);
-  }
-
-  /**
-   * @brief Returns the barcode of the current slice. The barcode format will change depending on the template values.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at some point before.
-   *
-   * @tparam byDim If true, the barcode is returned as @ref Multi_dimensional_flat_barcode, otherwise as
-   * @ref Flat_barcode.
-   * @tparam Value Type of the birth and death values.
-   * @param maxDim Maximal dimension to be included in the barcode. If negative, all dimensions are included.
-   * Default value: -1.
-   */
-  template <bool byDim = false, typename Value = value_type, bool idx = false>
-  auto get_flat_barcode(int maxDim = -1) {
-    // complex in parent is empty, so maxDim needs to be initialized from the outside.
-    if (maxDim < 0) maxDim = slicer_->get_max_dimension();
-    return Slicer::template get_flat_barcode<byDim, Value, idx>(maxDim);
-  }
-
-  /**
-   * @brief Returns the representative cycles of the current slice. All cycles of dimension \f$ d \f$ are stored at
-   * index \f$ d \f$ of the returned vector. A cycle is represented by a vector of boundary indices. That is, the index
-   * \f$ i \f$ in a cycle represents the cell which boundary can be retrieved by @ref get_boundary "get_boundary(i)".
-   *
-   * Only available if PersistenceAlgorithm::has_rep_cycles is true.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at least once before.
-   *
-   * @param update If true, updates the stored representative cycles, otherwise just returns the container in its
-   * current state. So should be true at least the first time the method is used.
-   */
-  std::vector<std::vector<Cycle>> get_representative_cycles(bool update = true) {
-    return Slicer::_get_representative_cycles(slicer_->complex_, update);
-  }
-
-  /**
-   * @brief Returns the representative cycles of given dimension of the current slice. A cycle is represented by a
-   * vector of boundary indices. That is, the index \f$ i \f$ in a cycle represents the cell which boundary can be
-   * retrieved by @ref get_boundary "get_boundary(i)". The cycles are stored in the same order than the bars are in
-   * the multi-dimensional barcode.
-   *
-   * Only available if PersistenceAlgorithm::has_rep_cycles is true.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at least once before.
-   *
-   * @param dimension Dimension of the cycles.
-   * @param update If true, updates the stored representative cycles, otherwise just returns the container in its
-   * current state. So should be true at least the first time the method is used. Default: true.
-   */
-  std::vector<Cycle> get_representative_cycles_in_dim(Dimension dimension, bool update = true) {
-    return Slicer::get_representative_cycles_in_dim(dimension, update);
-  }
-
-  /**
-   * @brief Returns the longest living representative cycles of the current slice in the given dimension. A cycle is
-   * represented by a vector of boundary indices. That is, the index \f$ i \f$ in a cycle represents the cell which
-   * boundary can be retrieved by @ref get_boundary "get_boundary(i)". If no cycle existed at given dimension, the
-   * returned cycle will be empty.
-   *
-   * Only available if PersistenceAlgorithm::has_rep_cycles is true.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at least once before.
-   *
-   * @param dim Dimension of the cycle. Default: 1.
-   * @param update If true, updates the representative cycle before returning it, otherwise just returns the cycle
-   * in its current state. So should be true at least the first time the method is used. Default: true.
-   */
-  Cycle get_most_persistent_cycle(Dimension dim = 1, bool update = true) {
-    return Slicer::get_most_persistent_cycle(dim, update);
-  }
-
-  /**
-   * @brief Returns the `n` longest living representative cycles of the current slice in the given dimension. A cycle is
-   * represented by a vector of boundary indices. That is, the index \f$ i \f$ in a cycle represents the cell which
-   * boundary can be retrieved by @ref get_boundary "get_boundary(i)". If no cycle existed at given dimension, the
-   * returned container will be empty. The cycles are ordered by bar length in decreasing order.
-   *
-   * Only available if PersistenceAlgorithm::has_rep_cycles is true.
-   *
-   * @pre @ref initialize_persistence_computation has to be called at least once before.
-   *
-   * @param dim Dimension of the cycle. Default: 1.
-   * @param n Number of cycles to return. If 0, no cycle is returned. If higher than the number of available cycles,
-   * it is set down to this number and all cycles are returned. Default: 1.
-   * @param update If true, updates the representative cycles before returning them, otherwise just returns the cycles
-   * in their current state. So should be true at least the first time the method is used. Default: true.
-   */
-  std::vector<Cycle> get_n_most_persistent_cycles(Dimension dim = 1, Index n = 1, bool update = true) {
-    return Slicer::get_n_most_persistent_cycles(dim, n, update);
-  }
-
-  // FRIENDS
-
-  /**
-   * @brief Outstream operator.
-   */
-  friend std::ostream& operator<<(std::ostream& stream, const Thread_safe_slicer& slicer) {
-    stream << "-------------------- Thread_safe_slicer \n";
-
-    stream << "--- Filtered complex \n";
-    stream << slicer.slicer_->complex_;
-
-    stream << "--- Order \n";
-    stream << "{";
-    for (const auto& idx : slicer.get_current_order()) stream << idx << ", ";
-    stream << "}" << '\n';
-
-    stream << "--- Current slice filtration\n";
-    stream << "{";
-    for (const auto& val : slicer.get_slice()) stream << val << ", ";
-    stream << "\b" << "\b";
-    stream << "}" << '\n';
-
-    // stream << "--- PersBackend \n";
-    // stream << slicer.persistence_;
-
-    return stream;
+  template <bool by_dimension = false, typename Value = double, bool indices = false>
+  auto get_flat_barcode(int max_dimension = -1) {
+    if (max_dimension < 0) max_dimension = get_max_dimension();
+    const auto& endpoints = endpoint_pairs();
+    if constexpr (by_dimension) {
+      Multi_dimensional_flat_barcode<Value> output(max_dimension < 0 ? 0 : static_cast<std::size_t>(max_dimension) + 1);
+      for (const auto& pair : endpoints) {
+        if (pair.dimension > max_dimension) continue;
+        if (pair.dimension < 0) throw std::invalid_argument("Dimension-grouped barcodes require nonnegative degrees.");
+        const auto [birth, death] = interval_values<Value, indices>(pair);
+        output[pair.dimension].push_back({birth, death});
+      }
+      return output;
+    } else {
+      Flat_barcode<Value> output;
+      output.reserve(endpoints.size());
+      for (const auto& pair : endpoints) {
+        if (pair.dimension > max_dimension) continue;
+        const auto [birth, death] = interval_values<Value, indices>(pair);
+        output.push_back({birth, death});
+      }
+      return output;
+    }
   }
 
  private:
-  Slicer const* slicer_; /**< Original slicer. */
+  Thread_safe_slicer(Complex complex, const std::vector<double>& slice, Backend_options options,
+                     Backend_factory factory);
+  const std::vector<Endpoint_pair>& endpoint_pairs();
+  bool same_active_basis(bool ignore_infinite) const;
+  void record_active_basis();
+  void require_initialized() const;
+  template <typename Value>
+  static Value numeric_value(double value) {
+    if constexpr (std::numeric_limits<Value>::has_infinity) {
+      return static_cast<Value>(value);
+    } else {
+      if (value == std::numeric_limits<double>::infinity()) return std::numeric_limits<Value>::max();
+      if (value == -std::numeric_limits<double>::infinity()) return std::numeric_limits<Value>::lowest();
+      const double upper = std::ldexp(1.0, std::numeric_limits<Value>::digits);
+      const double lower = std::numeric_limits<Value>::is_signed ? -upper : 0.0;
+      if (!std::isfinite(value) || value < lower || value >= upper)
+        throw std::overflow_error("Barcode value is outside the requested scalar range.");
+      return static_cast<Value>(value);
+    }
+  }
+  template <typename Value, bool indices>
+  std::pair<Value, Value> interval_values(const Endpoint_pair& pair) const {
+    if constexpr (indices) {
+      return {static_cast<Value>(pair.birth), pair.essential ? static_cast<Value>(-1) : static_cast<Value>(pair.death)};
+    } else {
+      constexpr Value infinity = std::numeric_limits<Value>::has_infinity ? std::numeric_limits<Value>::infinity()
+                                                                          : std::numeric_limits<Value>::max();
+      Value birth = numeric_value<Value>(slice_.at(pair.birth));
+      Value death = pair.essential ? infinity : numeric_value<Value>(slice_.at(pair.death));
+      if (!(birth <= death)) birth = death = infinity;
+      return {birth, death};
+    }
+  }
+  // Owner precedes the backend so teardown cannot observe expired topology spans.
+  Complex complex_;
+  Backend_options options_;
+  Backend_factory factory_;
+  std::vector<double> slice_;
+  std::vector<std::uint8_t> active_basis_;
+  std::unique_ptr<Persistence_backend> persistence_;
+  std::uint64_t query_id_ = 0;
 };
-
-}  // namespace multi_persistence
-}  // namespace Gudhi
+}  // namespace Gudhi::multi_persistence
 
 #endif  // GUDHI_MP_THREAD_SAFE_SLICER_H_INCLUDED

@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <utility>
+#include <type_traits>
 #include <vector>
 
 #ifdef GUDHI_USE_TBB
@@ -37,6 +38,7 @@
 #include <gudhi/Multi_persistence/Summand.h>
 #include <gudhi/Multi_persistence/summand_helpers.h>
 #include <gudhi/Multi_persistence/utils.h>
+#include <gudhi/Slicer.h>
 
 namespace Gudhi {
 namespace multi_persistence {
@@ -77,11 +79,13 @@ inline void _get_top_values(const std::vector<std::array<T, 2>>& bars, double t,
  * @ingroup multi_persistence
  * @private
  */
-template <class Slicer, typename T>
-inline std::vector<std::array<T, 2>> _compute_barcode_on_line(Slicer& slicer, T xBasePoint, T yBasePoint, T xDirection,
-                                                              T yDirection, int degree, bool initialize,
+template <typename T>
+inline std::vector<std::array<T, 2>> _compute_barcode_on_line(Thread_safe_slicer& slicer, T xBasePoint, T yBasePoint,
+                                                              T xDirection, T yDirection, int degree, bool initialize,
                                                               bool ignoreInf) {
-  slicer.push_to(Line<T>({xBasePoint, yBasePoint}, {xDirection, yDirection}));
+  const std::array<double, 2> base{static_cast<double>(xBasePoint), static_cast<double>(yBasePoint)};
+  const std::array<double, 2> direction{static_cast<double>(xDirection), static_cast<double>(yDirection)};
+  slicer.push_to(base, direction);
 
   if (initialize) {
     slicer.initialize_persistence_computation(ignoreInf);
@@ -93,7 +97,7 @@ inline std::vector<std::array<T, 2>> _compute_barcode_on_line(Slicer& slicer, T 
   GUDHI_CHECK(degree >= 0 && static_cast<std::size_t>(degree) < barcode.size(),
               std::out_of_range("Landscape degree is outside barcode degree range."));
   // if the slicer contains more than just dimension degree and degree + 1, this feels quite wasteful...
-  return barcode[degree];
+  return std::move(barcode[degree]);
 }
 
 /**
@@ -195,11 +199,9 @@ inline void _set_module_landscape_pixel(
  *
  * @brief TODO
  *
- * @tparam Slicer Either @ref Slicer or @ref Thread_safe_slicer class with any valid template combination.
- * @tparam GridAxisRange Range with size() and operator[] method returning a value convertible into
- * @ref Slicer::value_type.
- * @tparam DirectionRange Range with size() and operator[] method returning a value convertible into
- * @ref Slicer::value_type.
+ * @tparam ChainOwner Either the actual @ref Slicer owner or an owning @ref Thread_safe_slicer worker.
+ * @tparam GridAxisRange Range with size() and operator[] method returning an arithmetic coordinate.
+ * @tparam DirectionRange Range with size() and operator[] method returning an arithmetic coordinate.
  * @tparam IndexRange Integer range with begin(), end(), size() and operator[] method returning a value convertible
  * into `std::size_t`.
  * @param mainSlicer
@@ -214,14 +216,17 @@ inline void _set_module_landscape_pixel(
  * @param ignoreInf
  * @param n_jobs If TBB is linked, allows to specify the number of threads that should be used for parallelization.
  */
-template <class Slicer, class GridAxisRange, class DirectionRange, class IndexRange>
-inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer, const GridAxisRange& xGrid,
+template <class ChainOwner, class GridAxisRange, class DirectionRange, class IndexRange>
+inline std::vector<double> compute_slicer_landscapes_on_grid(ChainOwner& mainSlicer, const GridAxisRange& xGrid,
                                                              const GridAxisRange& yGrid,
                                                              const DirectionRange& direction, std::size_t xStride,
                                                              std::size_t yStride, double dt, int degree,
                                                              const IndexRange& ks, bool ignoreInf,
                                                              [[maybe_unused]] int n_jobs = 0) {
-  using T = typename Slicer::value_type;
+  static_assert(std::is_same_v<std::remove_cvref_t<ChainOwner>, Slicer> ||
+                    std::is_same_v<std::remove_cvref_t<ChainOwner>, Thread_safe_slicer>,
+                "Landscapes require the common native chain owner or owning runtime worker.");
+  using T = double;
 
   const std::size_t xSize = xGrid.size();
   const std::size_t ySize = yGrid.size();
@@ -238,6 +243,13 @@ inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer,
   std::vector<double> out(ks.size() * xGrid.size() * yGrid.size(), 0.0);
 
   if (ks.size() == 0) return out;
+
+  auto worker = [&]() {
+    if constexpr (std::is_same_v<std::remove_cvref_t<ChainOwner>, Slicer>)
+      return mainSlicer.fresh_worker();
+    else
+      return mainSlicer.fresh();
+  }();
 
   Gudhi::Simple_mdspan view(out.data(), ks.size(), xGrid.size(), yGrid.size());
   const std::size_t numberOfLines =
@@ -269,7 +281,8 @@ inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer,
   auto compute_values_on_line = [&](auto& slicer, std::size_t lineIdx, bool initialize, std::vector<double>& top) {
     const auto [i0, j0] = get_grid_line_start(lineIdx);
     std::vector<std::array<T, 2>> barcode = detail::_compute_barcode_on_line(
-        slicer, xGrid[i0], yGrid[j0], direction[0], direction[1], degree, initialize, ignoreInf);
+        slicer, static_cast<T>(xGrid[i0]), static_cast<T>(yGrid[j0]), static_cast<T>(direction[0]),
+        static_cast<T>(direction[1]), degree, initialize, ignoreInf);
     const std::size_t length = std::min(((xSize - 1 - i0) / xStride) + 1, ((ySize - 1 - j0) / yStride) + 1);
     for (std::size_t step = 0; step < length; ++step) {
       retrieve_landscape_values(i0 + (step * xStride), j0 + (step * yStride), barcode, dt * static_cast<double>(step),
@@ -288,14 +301,14 @@ inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer,
 
 #if defined(GUDHI_USE_TBB)
   if (n_jobs == 1) {
-    compute_value_in_line_range(mainSlicer, 0, numberOfLines);
+    compute_value_in_line_range(worker, 0, numberOfLines);
   } else {
     const std::size_t targetChunks = n_jobs > 0 ? static_cast<std::size_t>(n_jobs) * 4 : std::size_t(64);
     const std::size_t grainSize = std::max<std::size_t>(1, (numberOfLines + targetChunks - 1) / targetChunks);
     auto run = [&] {
       tbb::parallel_for(tbb::blocked_range<std::size_t>(0, numberOfLines, grainSize), [&](const auto& range) {
         tbb::this_task_arena::isolate([&] {
-          auto s = mainSlicer.weak_copy();
+          auto s = worker.fresh();
           compute_value_in_line_range(s, range.begin(), range.end());
         });
       });
@@ -308,7 +321,7 @@ inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer,
     }
   }
 #else
-  compute_value_in_line_range(mainSlicer, 0, numberOfLines);
+  compute_value_in_line_range(worker, 0, numberOfLines);
 #endif
 
   return out;
@@ -319,7 +332,7 @@ inline std::vector<double> compute_slicer_landscapes_on_grid(Slicer& mainSlicer,
  *
  * @brief Computes a set of landscape images for each given `k` (corresponding to the \f$ k^{th} \f$ landscape
  * function).
- * 
+ *
  * @tparam T Value type of a parameter in a filtration value.
  * @tparam U Template argument of @ref Box. Has to be either T or std::make_signed_t<T>.
  * @tparam RandomAccessValueRange1 Range of integers with a begin(), end(), size() and operator[] method.
@@ -385,7 +398,7 @@ inline std::vector<maybe_make_signed_t<T>> compute_set_of_module_landscapes(
  *
  * @brief Computes a set of landscape images for each given `k` (corresponding to the \f$ k^{th} \f$ landscape
  * function).
- * 
+ *
  * @tparam T Value type of a parameter in a filtration value.
  * @tparam RandomAccessValueRange Range of integers with a begin(), end(), size() and operator[] method.
  * @tparam RandomAccessArray Range of arithmetic values with a size() and operator[] method.

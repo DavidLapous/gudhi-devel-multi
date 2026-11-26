@@ -14,16 +14,20 @@
  * @author David Loiseaux
  * @brief Contains the @ref Gudhi::multi_persistence::Simplex_tree_options_multidimensional_filtration struct,
  * as well as the helper methods @ref Gudhi::multi_persistence::make_multi_dimensional,
- * @ref Gudhi::multi_persistence::make_one_dimensional, @ref Gudhi::multi_persistence::build_simplex_tree_from_complex
- * and @ref Gudhi::multi_persistence::fill_axis_with_lowerstar.
+ * @ref Gudhi::multi_persistence::make_one_dimensional, @ref Gudhi::multi_persistence::build_simplex_tree_from_complex,
+ * @ref Gudhi::multi_persistence::fill_axis_with_lowerstar and
+ * @ref Gudhi::multi_persistence::fill_axis_with_distance_matrix.
  */
 
 #ifndef GUDHI_MP_MULTI_SIMPLEX_TREE_HELPERS_H_
 #define GUDHI_MP_MULTI_SIMPLEX_TREE_HELPERS_H_
 
+#include <algorithm>
 #include <cstddef>
+#include <numeric>
 #include <type_traits>
 #include <stdexcept>
+#include <vector>
 
 #ifdef GUDHI_USE_TBB
 #include <oneapi/tbb/parallel_for.h>
@@ -33,10 +37,14 @@
 #include <gudhi/Simplex_tree.h>
 #include <gudhi/Simplex_tree/simplex_tree_options.h>
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
+#include <gudhi/Multi_filtration/Flat_array_filtration.h>
+#include <gudhi/Multi_parameter_filtration_value.h>
 #include <gudhi/Multi_filtration/Degree_bifiltration.h>
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_persistence/Line.h>
+#include <gudhi/Multi_persistence/utils.h>
 #include <gudhi/Multi_persistence/complex_helpers.h>
+#include <gudhi/slicer_helpers.h>
 
 namespace Gudhi {
 namespace multi_persistence {
@@ -194,104 +202,96 @@ inline Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDi
   return one_st;
 }
 
-namespace detail {
-
-template <class SimplexTreeOptions, typename Index, class MultiFiltrationValue, typename I, typename D, class F>
-inline void _insert_simplices(const std::vector<std::vector<Index>> &simplices, int numParam,
-                              const Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> &cpx,
-                              F &&insert_simplex) {
-  using ST = Simplex_tree<SimplexTreeOptions>;
-  for (std::size_t i = 0; i < simplices.size(); ++i) {
-    auto &f_i = cpx.get_filtration_values()[i];
-
-    if constexpr (std::is_same_v<MultiFiltrationValue, typename ST::Filtration_value>) {
-      if (numParam >= 0 && static_cast<std::size_t>(numParam) != f_i.num_parameters()) {
-        auto f = f_i.copy(numParam, f_i.num_generators());
-        insert_simplex(simplices[i], f);
-      } else {
-        insert_simplex(simplices[i], f_i);
-      }
-    } else {
-      if (numParam >= 0 && static_cast<std::size_t>(numParam) != f_i.num_parameters()) {
-        auto f = f_i.copy(numParam, f_i.num_generators()).template as_type<typename ST::Filtration_value>();
-        insert_simplex(simplices[i], f);
-      } else {
-        auto f = f_i.template as_type<typename ST::Filtration_value>();
-        insert_simplex(simplices[i], f);
-      }
-    }
-  }
-}
-
-}  // namespace detail
-
+// TODO: unit test
 /**
  * @brief Constructs a multi-parameter filtered simplex tree from the given complex.
  *
  * @tparam SimplexTreeOptions Options of the @ref Gudhi::Simplex_tree to construct.
- * @tparam MultiFiltrationValue First template argument of
- * @ref Gudhi::multi_persistence::Multi_parameter_filtered_complex. Must be convertible into
- * @ref Gudhi::Simplex_tree::Filtration_value of the resulting simplex tree with a `as_type` method.
- * @tparam I Second template argument of @ref Gudhi::multi_persistence::Multi_parameter_filtered_complex.
- * @tparam D Third template argument of @ref Gudhi::multi_persistence::Multi_parameter_filtered_complex.
- * @param cpx Complex to translate.
+ * Values are materialized only for interchange into the target simplex tree.
+ * @param cpx Complex to translate. Precondition: the cells retained by @p maxDim already form a simplicial complex
+ * (a cell of dimension \f$ d > 0 \f$ lists its distinct facets, the vertices of dimension 0 have empty boundaries,
+ * and no simplex appears twice). Only the guards needed for memory-safe traversal are checked: they throw
+ * `std::invalid_argument`. Other non-simplicial inputs are not detected.
  * @param maxDim Maximal dimension to include in the translation. If negative, all dimensions are kept. Default: -1.
  * @param numParam New number of parameters if it should change. If negative, it remains the same. If the new value
  * is smaller than the old one, the generators are shortened from the end to fit. If the new value is greater,
  * the generators are extended from the end with -inf if `Co` and with +inf otherwise. Default: -1.
  */
-template <class SimplexTreeOptions, class MultiFiltrationValue, typename I, typename D>
-inline Simplex_tree<SimplexTreeOptions> build_simplex_tree_from_complex(
-    const Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> &cpx, int maxDim = -1, int numParam = -1) {
-  // TODO: is_multi_filtration will discriminate all pre-made multi filtration classes, but not any user made
-  // class following the MultiFiltrationValue concept (as it was more thought for inner use). The tests should be
-  // re-thought or this one just removed.
-  static_assert(multi_filtration::detail::RangeTraits<MultiFiltrationValue>::is_multi_filtration,
-                "Target filtration value type has to correspond to the MultiFiltrationValue concept.");
-
+template <class SimplexTreeOptions>
+inline Simplex_tree<SimplexTreeOptions> build_simplex_tree_from_complex(const Multi_parameter_filtered_complex &cpx,
+                                                                        int maxDim = -1, int numParam = -1) {
   using ST = Simplex_tree<SimplexTreeOptions>;
   using Index = typename ST::Vertex_handle;
-
-  const auto numberOfSimplices = cpx.get_number_of_cycle_generators();
+  const auto numberOfSimplices = cpx.num_cells();
   ST st;
-  st.set_num_parameters(numParam < 0 ? cpx.num_parameters() : numParam);
-
-  if (numberOfSimplices == 0) return st;
-
+  st.set_num_parameters(numParam < 0 ? static_cast<int>(cpx.num_parameters()) : numParam);
+  if (!numberOfSimplices) return st;
+  struct Boundary_rows {
+    Topology_view topology;
+    std::size_t size() const { return topology.size(); }
+    auto operator[](std::size_t cell) const { return topology.boundary(cell); }
+  };
+  const Boundary_rows boundaries{cpx.topology_view()};
+  const auto dimensions = cpx.get_dimensions();
+  // Deferred, not run: the input is required to be simplicial, so the full semantic validation of the retained cells
+  // (exactly d + 1 facets of dimension d - 1 per d-cell, distinct facets via a per-face duplicate scan, a span of
+  // d + 1 vertices, and a global duplicate-simplex set) is left to the producer of the complex.
+  //
+  // Materialize as explicit (multi-critical, flat) corners, then convert to the target storage with `as_type`:
+  // building e.g. a Degree-Rips value directly from flat coordinates would misread the second axis.
+  using Target = typename ST::Filtration_value;
+  using Source = multi_filtration::Multi_parameter_filtration_value<
+      multi_filtration::Flat_array_filtration<typename Target::value_type>, false, false>;
+  const auto values = physical_filtration_values<Source>(cpx);
+  auto value = [&](std::size_t i) -> Target {
+    const auto &f = values[i];
+    if (numParam >= 0 && static_cast<std::size_t>(numParam) != f.num_parameters())
+      return f.copy(numParam, f.num_generators()).template as_type<Target>();
+    return f.template as_type<Target>();
+  };
+  // A cell whose reconstruction reaches no vertex of dimension 0 carries the null vertex (the smallest value of the
+  // sorted set); the simplex tree must never receive it as a real vertex.
+  auto insertable = [](const std::vector<Index> &simplex) {
+    if (simplex.front() == null_vertex<Index>())
+      throw std::invalid_argument("Input complex is not simplicial: a cell does not reach a vertex of dimension 0.");
+  };
   if (cpx.is_ordered_by_dimension()) {
-    std::vector<std::vector<Index>> simplices =
-        get_vertices_from_ordered_boundaries<Index>(cpx.get_boundaries(), cpx.get_dimensions(), maxDim);
-    detail::_insert_simplices<SimplexTreeOptions>(
-        simplices, numParam, cpx,
-        [&st](const std::vector<Index> &s, const typename ST::Filtration_value &f) { st.insert_simplex(s, f); });
+    // Arbitrary slicers are unvalidated: the face reads of the reconstruction are guarded (packed topologies only
+    // guarantee face IDs below the global cell count, not below the max_dim prefix or the current cell).
+    const auto simplices = detail::_get_vertices_from_ordered_boundaries<Index, true>(boundaries, dimensions, maxDim);
+    for (std::size_t i = 0; i < simplices.size(); ++i) {
+      insertable(simplices[i]);
+      st.insert_simplex(simplices[i], value(i));
+    }
   } else {
-    // TODO: or would it be faster to just order the complex instead?
-    std::vector<std::vector<Index>> simplices =
-        get_vertices_from_boundaries<Index>(cpx.get_boundaries(), cpx.get_dimensions(), maxDim);
-    detail::_insert_simplices<SimplexTreeOptions>(
-        simplices, numParam, cpx, [&st](const std::vector<Index> &s, const typename ST::Filtration_value &f) {
-          // if out of scope of maxDim, the simplex is empty
-          if (!s.empty()) {
-            auto sh = st.find(s);  // should be better than a systematic unify/intersect of f (?)
-            if (sh == ST::null_simplex())
-              st.insert_simplex_and_subfaces(ST::Filtration_maintenance::IGNORE_VALIDITY, s, f);
-            else
-              st.get_filtration_value(sh) = f;
-          }
-        });
+    // The DFS reconstruction only follows face IDs (below the global cell count) and throws on cycles.
+    const auto simplices = get_vertices_from_boundaries<Index>(boundaries, dimensions, maxDim);
+    for (std::size_t i = 0; i < numberOfSimplices; ++i) {
+      // Out of the max_dim scope: an excluded empty-boundary row may still carry the prepopulated null vertex.
+      if (simplices[i].empty() || (maxDim >= 0 && dimensions[i] > maxDim)) continue;
+      insertable(simplices[i]);
+      // A face may already exist as a subface of an earlier coface: then only its value is assigned (#69).
+      auto sh = st.find(simplices[i]);
+      if (sh == ST::null_simplex())
+        st.insert_simplex_and_subfaces(ST::Filtration_maintenance::IGNORE_VALIDITY, simplices[i], value(i));
+      else
+        st.get_filtration_value(sh) = value(i);
+    }
   }
 
   return st;
 }
 
+// TODO: unit test
 /**
  * @brief Fills the values at given parameter of the first generator of all filtration values in the given simplex tree
  * with a lower star filtration generated from the given vertex filtration values.
  *
  * @tparam MultiDimSimplexTree Type of the multi-dimensional @ref Gudhi::Simplex_tree. It has to define a
  * @ref FiltrationValue with the additional methods: `num_parameters()` which returns the number of parameters,
- * and `operator(g, p)` which returns the value of the \f$ p^{th} \f$ element of the \f$ g^{th} \f$ generator.
- * It should also define a type `value_type` with the type of an element in the filtration value.
+ * `num_generators()` which returns the number of generators and `operator(g, p)` which returns the value of the
+ * \f$ p^{th} \f$ element of the \f$ g^{th} \f$ generator. It should also define a type `value_type` with the type of
+ * an element in the filtration value.
  * @tparam RandomAccessRange Random access range of value convertible into
  * `MultiDimSimplexTree::Filtration_value::value_type`.
  * @param st Simplex tree to modify.
@@ -317,6 +317,7 @@ inline void fill_axis_with_lowerstar(MultiDimSimplexTree &st, const RandomAccess
   }
 }
 
+// TODO: unit test
 /**
  * @brief Fills the values at given parameter of the first generator of all filtration values in the given simplex tree
  * with a lower star filtration generated from the given distance matrix.

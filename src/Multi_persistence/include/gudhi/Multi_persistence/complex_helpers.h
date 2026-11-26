@@ -32,14 +32,28 @@ namespace multi_persistence {
 
 namespace detail {
 
-template <class Index, class Boundaries>
+// checkFaces (internal, for unvalidated ordered inputs) guards the face reads of this traversal where they happen:
+// the first face read needs a nonempty row, and each face must precede cell i so that only already reconstructed sets
+// of the retained prefix are read. Generated topologies keep the unchecked default.
+template <class Index, bool checkFaces = false, class Boundaries>
 inline void _compute_union(std::size_t i, const Boundaries& boundaries, std::vector<std::vector<Index>>& vertices,
                            std::vector<Index>& tmp) {
   auto& vi = vertices[i];
   const auto& b = boundaries[i];
-  vi = vertices[b[0]];
+  auto face_vertices = [&](std::size_t k) -> const std::vector<Index>& {
+    if constexpr (checkFaces) {
+      if (static_cast<std::size_t>(b[k]) >= i)
+        throw std::invalid_argument("Input complex is not simplicial: a boundary references a later or excluded cell.");
+    }
+    return vertices[b[k]];
+  };
+  if constexpr (checkFaces) {
+    if (b.empty())
+      throw std::invalid_argument("Input complex is not simplicial: a non-vertex cell has an empty boundary.");
+  }
+  vi = face_vertices(0);
   for (std::size_t k = 1; k < b.size(); ++k) {
-    const auto& other = vertices[b[k]];
+    const auto& other = face_vertices(k);
     tmp.clear();
     std::set_union(vi.begin(), vi.end(), other.begin(), other.end(), std::back_inserter(tmp));
     vi.swap(tmp);
@@ -53,11 +67,12 @@ inline constexpr Index null_vertex() {
   return static_cast<Index>(-1);
 }
 
-// boundaries ordered by dimension and empty boundaries are of lowest dimension
-template <class Index, class Boundaries, class Dimensions>
-inline std::vector<std::vector<Index>> get_vertices_from_ordered_boundaries(const Boundaries& boundaries,
-                                                                            const Dimensions& dimensions,
-                                                                            int maxDim = -1) {
+namespace detail {
+
+// The single ordered reconstruction behind get_vertices_from_ordered_boundaries; checkFaces: see _compute_union.
+template <class Index, bool checkFaces, class Boundaries, class Dimensions>
+inline std::vector<std::vector<Index>> _get_vertices_from_ordered_boundaries(const Boundaries& boundaries,
+                                                                             const Dimensions& dimensions, int maxDim) {
   GUDHI_CHECK(boundaries.size() == dimensions.size(),
               std::invalid_argument("There should be as many dimensions than boundaries."));
 
@@ -93,12 +108,22 @@ inline std::vector<std::vector<Index>> get_vertices_from_ordered_boundaries(cons
     GUDHI_CHECK(!boundaries[curr].empty(),
                 std::invalid_argument("There should be no empty boundary which is not of dimension 0"));
     // facets have smaller indices
-    detail::_compute_union<Index>(curr, boundaries, vertices, tmp);
+    detail::_compute_union<Index, checkFaces>(curr, boundaries, vertices, tmp);
     ++curr;
     GUDHI_CHECK_code(if (curr < numberOfCells && dimensions[curr] != dimensions[curr - 1]) prevDim =
                          dimensions[curr - 1]);
   }
   return vertices;
+}
+
+}  // namespace detail
+
+// boundaries ordered by dimension and empty boundaries are of lowest dimension
+template <class Index, class Boundaries, class Dimensions>
+inline std::vector<std::vector<Index>> get_vertices_from_ordered_boundaries(const Boundaries& boundaries,
+                                                                            const Dimensions& dimensions,
+                                                                            int maxDim = -1) {
+  return detail::_get_vertices_from_ordered_boundaries<Index, false>(boundaries, dimensions, maxDim);
 }
 
 // general case

@@ -260,7 +260,7 @@ class Slice_path_family {
  * (degrees, grid shape, grid shape)), path by path: out[degree, p, q] is the rank of M(p) -> M(q) if p <= q.
  */
 template <std::size_t N, typename T, typename I, class Slicer, typename U>
-inline void _compute_rank_tensor(Slicer &slicer, const Tensor<T> &out, const std::array<I, N> &gridShape,
+inline void _compute_rank_tensor(const Slicer &slicer, const Tensor<T> &out, const std::array<I, N> &gridShape,
                                  const std::vector<U> &degrees, bool ignoreInf, int n_jobs) {
   const Slice_sweep sweep(slicer, Slice_path_family<N, I>(gridShape), degrees, ignoreInf, n_jobs);
 
@@ -367,7 +367,7 @@ inline void _emit_rank_bar_atoms(Accumulator &acc, std::size_t degreeIndex, cons
 }
 
 template <std::size_t N, typename T, typename I, class Slicer, typename U>
-inline Signed_measure<I, T> _compute_sparse_rank_signed_measure(Slicer &slicer, const std::array<I, N> &gridShape,
+inline Signed_measure<I, T> _compute_sparse_rank_signed_measure(const Slicer &slicer, const std::array<I, N> &gridShape,
                                                                 const std::vector<U> &degrees, bool zeroPad,
                                                                 bool ignoreInf, int n_jobs) {
   using Accumulator = Packed_sparse_accumulator<1 + 2 * N, T, I>;
@@ -402,7 +402,7 @@ inline Signed_measure<I, T> _compute_sparse_rank_signed_measure(Slicer &slicer, 
  *
  * The coordinates of an atom are (degree index, p_0, ..., p_{N-1}, q_0 + 1, ..., q_{N-1} + 1).
  *
- * @param slicer Slicer of the filtered complex. The persistence related storage will be modified.
+ * @param slicer Slicer of the filtered complex. It is not modified: persistence is computed by private workers.
  * @param shape Size of the grid in each parameter. Its size has to be the number of parameters of the slicer.
  * @param degrees Homological degrees for which to compute the invariant.
  * @param zeroPad If true, the coordinates of the death points are bounded by the last grid point (instead of one
@@ -412,7 +412,7 @@ inline Signed_measure<I, T> _compute_sparse_rank_signed_measure(Slicer &slicer, 
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
-inline Signed_measure<I, T> compute_sparse_rank_signed_measure(Slicer &slicer, const std::vector<U1> &shape,
+inline Signed_measure<I, T> compute_sparse_rank_signed_measure(const Slicer &slicer, const std::vector<U1> &shape,
                                                                const std::vector<U2> &degrees, bool zeroPad,
                                                                bool ignoreInf, int n_jobs = -1) {
   GUDHI_CHECK(shape.size() == slicer.get_number_of_parameters(), std::invalid_argument("Invalid rank grid shape."));
@@ -435,7 +435,7 @@ inline Signed_measure<I, T> compute_sparse_rank_signed_measure(Slicer &slicer, c
  * @brief Computes the rank invariant of the persistence module of @p slicer: the rank of the map M(p) -> M(q) for
  * every pair of grid points p <= q. Only implemented for 2, 3 and 4 parameters.
  *
- * @param slicer Slicer of the filtered complex. The persistence related storage will be modified.
+ * @param slicer Slicer of the filtered complex. It is not modified: persistence is computed by private workers.
  * @param gridShape Size of the grid in each parameter. Its size has to be the number of parameters of the slicer.
  * @param degrees Homological degrees for which to compute the invariant.
  * @param ignoreInf Ignore the infinite bars during the persistence computation.
@@ -445,7 +445,7 @@ inline Signed_measure<I, T> compute_sparse_rank_signed_measure(Slicer &slicer, c
  * the shape of this tensor.
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
-inline std::pair<std::vector<T>, std::vector<I>> compute_rank_invariant(Slicer &slicer,
+inline std::pair<std::vector<T>, std::vector<I>> compute_rank_invariant(const Slicer &slicer,
                                                                         const std::vector<U1> &gridShape,
                                                                         const std::vector<U2> &degrees,
                                                                         bool ignoreInf, int n_jobs = -1) {

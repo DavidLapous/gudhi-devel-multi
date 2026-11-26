@@ -292,7 +292,7 @@ inline Signed_measure<I, T> _compute_hilbert_signed_measure_sparse_by_slices(
 }
 
 template <std::size_t N, typename T, typename I, class Slicer, typename U1, typename U2>
-inline Signed_measure<I, T> _compute_sparse_hsm_for_n_param(Slicer &slicer, const std::vector<U1> &shape,
+inline Signed_measure<I, T> _compute_sparse_hsm_for_n_param(const Slicer &slicer, const std::vector<U1> &shape,
                                                             const std::vector<U2> &degrees, bool zeroPad,
                                                             bool ignoreInf, bool verbose, int n_jobs) {
   std::array<I, N> parameterShape;
@@ -315,7 +315,7 @@ inline Signed_measure<I, T> _compute_sparse_hsm_for_n_param(Slicer &slicer, cons
 /**
  * @brief Computes the signed measure of the Hilbert function of the persistence module of @p slicer.
  *
- * @param slicer Slicer of the filtered complex. The persistence related storage will be modified.
+ * @param slicer Slicer of the filtered complex. It is not modified: persistence is computed by private workers.
  * @param shape Size of the grid in each parameter. Its size has to be the number of parameters of the slicer.
  * @param degrees Homological degrees for which to compute the invariant.
  * @param zeroPad If true, the last grid point of each parameter is only used as zero padding. Default: false.
@@ -325,7 +325,7 @@ inline Signed_measure<I, T> _compute_sparse_hsm_for_n_param(Slicer &slicer, cons
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
-inline Signed_measure<I, T> compute_hilbert_signed_measure(Slicer &slicer, const std::vector<U1> &shape,
+inline Signed_measure<I, T> compute_hilbert_signed_measure(const Slicer &slicer, const std::vector<U1> &shape,
                                                            const std::vector<U2> &degrees, bool zeroPad = false,
                                                            bool ignoreInf = true, bool verbose = false,
                                                            int n_jobs = -1) {
@@ -387,7 +387,7 @@ inline Signed_measure<I, T> compute_hilbert_signed_measure(Slicer &slicer, const
  * building the dense tensor of the Hilbert function. Same result as @ref compute_hilbert_signed_measure, but only
  * implemented for 2, 3 and 4 parameters.
  *
- * @param slicer Slicer of the filtered complex. The persistence related storage will be modified.
+ * @param slicer Slicer of the filtered complex. It is not modified: persistence is computed by private workers.
  * @param shape Size of the grid in each parameter. Its size has to be the number of parameters of the slicer.
  * @param degrees Homological degrees for which to compute the invariant.
  * @param zeroPad If true, the last grid point of each parameter is only used as zero padding. Default: false.
@@ -397,7 +397,7 @@ inline Signed_measure<I, T> compute_hilbert_signed_measure(Slicer &slicer, const
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
-inline Signed_measure<I, T> compute_sparse_hilbert_signed_measure(Slicer &slicer, const std::vector<U1> &shape,
+inline Signed_measure<I, T> compute_sparse_hilbert_signed_measure(const Slicer &slicer, const std::vector<U1> &shape,
                                                                   const std::vector<U2> &degrees, bool zeroPad = false,
                                                                   bool ignoreInf = true, bool verbose = false,
                                                                   int n_jobs = -1) {

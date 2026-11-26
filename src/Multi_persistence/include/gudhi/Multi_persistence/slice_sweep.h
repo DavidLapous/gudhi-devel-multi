@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -40,6 +41,10 @@
 
 #include <gudhi/Debug_utils.h>
 #include <gudhi/Multi_persistence/tensor_helpers.h>
+#include <gudhi/Multi_parameter_filtration_value.h>
+#include <gudhi/Multi_filtration/Flat_array_filtration.h>
+#include <gudhi/Slicer.h>
+#include <gudhi/slicer_helpers.h>
 
 namespace Gudhi {
 namespace multi_persistence {
@@ -97,6 +102,83 @@ inline decltype(auto) _dispatch_on_number_of_parameters(std::size_t numberOfPara
 
 /**
  * @private
+ * @brief Calls @p function with the grades of @p source materialized once as explicit (multi-critical, flat) corners.
+ * The values are shared read-only by all the workers of a query. Indexed grades keep their code-space meaning
+ * (Int64 scalar, -1 / -2 becoming the minus / plus infinity sentinels); no physical grid is inferred.
+ */
+template <class Function>
+decltype(auto) with_query_filtrations(const Multi_parameter_filtered_complex &source, Function &&function) {
+  auto invoke = [&]<class Scalar>() -> decltype(auto) {
+    using Filtration =
+        multi_filtration::Multi_parameter_filtration_value<multi_filtration::Flat_array_filtration<Scalar>, false,
+                                                           false>;
+    const auto values = physical_filtration_values<Filtration>(source);
+    return std::forward<Function>(function)(values);
+  };
+  const auto grades = source.grade_view();
+  const auto scalar = grades.encoding == Grade_encoding::Indexed ? Grade_scalar::Int64 : grades.scalar;
+  switch (scalar) {
+    case Grade_scalar::Int32:
+      return invoke.template operator()<std::int32_t>();
+    case Grade_scalar::Int64:
+      return invoke.template operator()<std::int64_t>();
+    case Grade_scalar::Float32:
+      return invoke.template operator()<float>();
+    case Grade_scalar::Float64:
+      return invoke.template operator()<double>();
+  }
+  throw std::invalid_argument("Unsupported query grade scalar.");
+}
+
+/**
+ * @private
+ * @brief Converts a query value to the arrival time of the numerical worker (a double), mapping the scalar infinity
+ * sentinels to +/- infinity. Throws if a 64-bit integer cannot be represented exactly.
+ */
+template <class Scalar>
+double query_arrival(Scalar value) {
+  constexpr auto positive = multi_filtration::detail::MF_T_inf<Scalar>;
+  constexpr auto negative = multi_filtration::detail::MF_T_m_inf<Scalar>;
+  if (value == positive) return std::numeric_limits<double>::infinity();
+  if (value == negative) return -std::numeric_limits<double>::infinity();
+  if constexpr (std::is_same_v<Scalar, std::int64_t>) {
+    const auto magnitude =
+        value < 0 ? std::uint64_t(0) - static_cast<std::uint64_t>(value) : static_cast<std::uint64_t>(value);
+    const auto bits = std::bit_width(magnitude);
+    if (bits > 53 && (magnitude & ((std::uint64_t(1) << (bits - 53)) - 1)))
+      throw std::overflow_error("Query arrival cannot be represented exactly by the numerical worker.");
+  }
+  return static_cast<double>(value);
+}
+
+/**
+ * @private
+ * @brief Calls @p emit(slot, birth, death) for every bar of @p worker whose dimension is the degree of the slot
+ * (negative degrees are skipped). Bars are read in the query scalar, so integer coordinates compare exactly.
+ */
+template <class Scalar, class Indices, class Emit>
+void for_each_query_bar(Thread_safe_slicer &worker, const Indices &degrees, Emit &&emit) {
+  const auto bars = worker.template get_barcode<false, Scalar>();
+  for (std::size_t slot = 0; slot < degrees.size(); ++slot) {
+    if (degrees[slot] < 0) continue;
+    for (const auto &bar : bars)
+      if (std::cmp_equal(bar.dim, degrees[slot])) emit(slot, bar.birth, bar.death);
+  }
+}
+
+/**
+ * @private
+ * @brief Private persistence state of one sweep thread: its own worker on the shared immutable chain, and the
+ * shared query values.
+ */
+template <class Values>
+struct Path_worker {
+  Thread_safe_slicer worker;
+  const Values *values;
+};
+
+/**
+ * @private
  * @brief Holds what stays constant during the computation of an invariant which is obtained by restricting the
  * module to a family of one parameter slices ("paths") of the grid: the slicer, the family of paths, the degrees and
  * the options. It enumerates the paths, and the bars of the barcode of each path.
@@ -111,102 +193,98 @@ inline decltype(auto) _dispatch_on_number_of_parameters(std::size_t numberOfPara
  *    const Path &) const;` the filtration value of a simplex restricted to the path, `Filtration_value::T_inf` if it
  *    never appears on it.
  *
- * The object does not own the slicer or the degrees, they have to outlive it.
- * The persistence related storages in the slicer are modified.
+ * The object does not own the slicer or the degrees, they have to outlive it. The slicer is never modified: every
+ * sweep (serial, vineyard or parallel) computes persistence with private workers on the shared immutable chain.
  */
 template <class Slicer, class Family, typename U>
 class Slice_sweep {
  public:
   using Path = typename Family::Path;
 
-  // TODO: slicer could be constructed only here from complex
-  Slice_sweep(Slicer &slicer, Family family, const std::vector<U> &degrees, bool ignoreInf, int n_jobs)
+  Slice_sweep(const Slicer &slicer, Family family, const std::vector<U> &degrees, bool ignoreInf, int n_jobs)
       : slicer_(&slicer), family_(std::move(family)), degrees_(&degrees), ignoreInf_(ignoreInf), nJobs_(n_jobs) {}
 
   // The degrees are only referenced: refuse temporaries.
-  Slice_sweep(Slicer &, Family, std::vector<U> &&, bool, int) = delete;
+  Slice_sweep(const Slicer &, Family, std::vector<U> &&, bool, int) = delete;
 
   [[nodiscard]] const Family &family() const { return family_; }
 
   [[nodiscard]] std::size_t degree_count() const { return degrees_->size(); }
 
   /**
-   * @brief Calls @p on_path(slicer, path) for every path of the family. The slicer given to the callback is the
+   * @brief Calls @p on_path(pathWorker, path) for every path of the family. The worker given to the callback is the
    * one to use to compute the barcode of that path (see @ref for_each_bar).
    *
    * With TBB, the paths are split into contiguous chunks which are processed in parallel, each thread working on
-   * its own copy of the slicer. Otherwise, and when the persistence is a vine (which needs consecutive paths to be
-   * close to each other), the paths are processed sequentially, in order, with the slicer itself.
-   * Therefore, @p on_path has to be thread safe.
+   * its own fresh worker. Vine persistence (which needs consecutive paths to be close to each other) and n_jobs == 1
+   * process the paths sequentially, in order, with one private worker. Therefore, @p on_path has to be thread safe.
    */
   template <typename OnPath>
   void for_each_path(OnPath &&on_path) const {
     const std::size_t nbPaths = family_.path_count();
     if (nbPaths == 0) return;
 
-    // Visits the paths [begin, end).
-    auto visit = [&](auto &pathSlicer, std::size_t begin, std::size_t end) {
-      Path path = family_.path_from_index(begin);
-      for (std::size_t index = begin; index != end;) {
-        on_path(pathSlicer, path);
-        if (++index != end) family_.next_path(path);
-      }
-    };
+    with_query_filtrations(slicer_->get_filtered_complex(), [&](const auto &values) {
+      using Worker = Path_worker<std::remove_cvref_t<decltype(values)>>;
+
+      // Visits the paths [begin, end).
+      auto visit = [&](Worker &pathWorker, std::size_t begin, std::size_t end) {
+        Path path = family_.path_from_index(begin);
+        for (std::size_t index = begin; index != end;) {
+          on_path(pathWorker, path);
+          if (++index != end) family_.next_path(path);
+        }
+      };
 
 #ifdef GUDHI_USE_TBB
-    if (!Slicer::Persistence::is_vine && nJobs_ != 1) {
-      using ThreadSafe = typename Slicer::Thread_safe;
-      ThreadSafe prototype(*slicer_);
-      tbb::enumerable_thread_specific<ThreadSafe> threadSlicers(prototype);
+      if (!slicer_->backend_options().vineyard && nJobs_ != 1) {
+        tbb::enumerable_thread_specific<Worker> threadWorkers([&] { return Worker{slicer_->fresh_worker(), &values}; });
 
-      // limits the number of threads (n_jobs <= 0: as many as possible)
-      tbb::task_arena arena(nJobs_ > 0 ? nJobs_ : tbb::task_arena::automatic);
-      arena.execute([&] {
-        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nbPaths),
-                          [&](const tbb::blocked_range<std::size_t> &range) {
-                            visit(threadSlicers.local(), range.begin(), range.end());
-                          });
-      });
-      return;
-    }
+        // limits the number of threads (n_jobs <= 0: as many as possible)
+        tbb::task_arena arena(nJobs_ > 0 ? nJobs_ : tbb::task_arena::automatic);
+        arena.execute([&] {
+          tbb::parallel_for(tbb::blocked_range<std::size_t>(0, nbPaths),
+                            [&](const tbb::blocked_range<std::size_t> &range) {
+                              visit(threadWorkers.local(), range.begin(), range.end());
+                            });
+        });
+        return;
+      }
 #endif
 
-    visit(*slicer_, 0, nbPaths);
+      Worker pathWorker{slicer_->fresh_worker(), &values};
+      visit(pathWorker, 0, nbPaths);
+    });
   }
 
   /**
-   * @brief Computes the barcode of @p path with @p pathSlicer and calls @p on_bar(degreeIndex, birth, death) for
-   * every bar of the requested degrees. @p birth and @p death are the raw values of the slicer: they are positions
-   * along the path, but can be larger than the path (or infinite for the death), it is up to the caller to clip them.
-   * @p degreeIndex is the index of the degree in the degrees.
+   * @brief Computes the barcode of @p path with @p pathWorker and calls @p on_bar(degreeIndex, birth, death) for
+   * every bar of the requested degrees. @p birth and @p death are the raw values of the worker, in the query scalar:
+   * they are positions along the path, but can be negative, larger than the path, or infinite; it is up to the
+   * caller to clip them. @p degreeIndex is the index of the degree in the degrees.
    */
-  template <class PathSlicer, typename OnBar>
-  void for_each_bar(PathSlicer &pathSlicer, const Path &path, OnBar &&on_bar) const {
-    auto &slice = pathSlicer.get_slice();
-    const auto &filtrationValues = pathSlicer.get_filtration_values();
+  template <class PathWorker, typename OnBar>
+  void for_each_bar(PathWorker &pathWorker, const Path &path, OnBar &&on_bar) const {
+    using Scalar = typename std::remove_cvref_t<decltype((*pathWorker.values)[0])>::value_type;
+    auto &worker = pathWorker.worker;
+    auto &slice = worker.get_slice();
+    const auto &filtrationValues = *pathWorker.values;
 
     for (std::size_t k = 0; k < filtrationValues.size(); ++k) {
-      slice[k] = family_.slice_value(filtrationValues[k], path);
+      slice[k] = query_arrival(family_.slice_value(filtrationValues[k], path));
     }
 
-    if (!pathSlicer.persistence_computation_is_initialized()) {
-      pathSlicer.initialize_persistence_computation(ignoreInf_);
+    if (!worker.persistence_computation_is_initialized()) {
+      worker.initialize_persistence_computation(ignoreInf_);
     } else {
-      pathSlicer.update_persistence_computation(ignoreInf_);
+      worker.update_persistence_computation(ignoreInf_);
     }
 
-    const auto barcodes = pathSlicer.template get_flat_barcode<true>();
-    std::size_t degreeIndex = 0;
-    for (U degree : *degrees_) {
-      if (degree >= 0 && static_cast<std::size_t>(degree) < barcodes.size()) {
-        for (const auto &bar : barcodes[degree]) on_bar(degreeIndex, bar[0], bar[1]);
-      }
-      ++degreeIndex;
-    }
+    for_each_query_bar<Scalar>(worker, *degrees_, std::forward<OnBar>(on_bar));
   }
 
  private:
-  Slicer *slicer_;
+  const Slicer *slicer_;
   Family family_;
   const std::vector<U> *degrees_;
   bool ignoreInf_;
