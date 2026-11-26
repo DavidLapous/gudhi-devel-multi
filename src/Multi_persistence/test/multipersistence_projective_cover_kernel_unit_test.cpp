@@ -15,6 +15,7 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/mpl/list.hpp>
 
+#include "runtime_test_fixtures.h"
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_filtration/Nested_array_filtration.h>
@@ -34,11 +35,11 @@ using list_of_tested_variants = boost::mpl::list<Multi_parameter_filtration_valu
                                                  Multi_parameter_filtration_value<Nested_array_filtration<double>>>;
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_input_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_input_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
 
   BC bc = {{1},      {1},      {3},  {3},      {5},  {5},      {5, 7}, {7},  {10}, {13},         {10},
@@ -61,15 +62,15 @@ Multi_parameter_filtered_complex<Fil, I, D> build_input_complex() {
            ini{0.524031, 0.2284393}, ini{0.67094, 0.2284393},  ini{0.711337, 0.2284393}, ini{0.857271, 0.2284393},
            ini{0.967129, 0.2284393}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_output_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_output_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
 
   BC bc = {{},
@@ -161,12 +162,12 @@ Multi_parameter_filtered_complex<Fil, I, D> build_output_complex() {
       ini{1.27611, 0.188994},
   };
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(projective_cover_kernel, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using BC = typename Complex::Boundary_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using BC = runtime_test::Boundaries;
 
   Complex input = build_input_complex<Fil>();
   Complex output = build_output_complex<Fil>();
@@ -174,12 +175,21 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(projective_cover_kernel, Fil, list_of_tested_varia
   Projective_cover_kernel kernel(input, 0);
 
   BC gen = kernel.build_generators();
-  BC realGen(output.get_boundaries().begin() + 41, output.get_boundaries().end());
+  const auto outputBoundaries = runtime_test::boundaries(output);
+  BC realGen(outputBoundaries.begin() + 41, outputBoundaries.end());
   BOOST_CHECK(gen == realGen);
 
   Complex res = kernel.create_complex();
-  BOOST_CHECK(res.get_boundaries() == output.get_boundaries());
-  BOOST_CHECK(res.get_dimensions() == output.get_dimensions());
-  BOOST_CHECK(res.get_filtration_values() == output.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(res) == runtime_test::boundaries(output));
+  BOOST_CHECK(runtime_test::dimensions(res) == runtime_test::dimensions(output));
+  BOOST_CHECK(runtime_test::values<Fil>(res) == runtime_test::values<Fil>(output));
   BOOST_CHECK_EQUAL(res.get_max_dimension(), output.get_max_dimension());
+  using Policy = Gudhi::persistence_matrix::Column_types;
+  for (auto policy : {Policy::LIST, Policy::SET, Policy::HEAP, Policy::VECTOR, Policy::NAIVE_VECTOR,
+                      Policy::SMALL_VECTOR, Policy::UNORDERED_SET, Policy::INTRUSIVE_LIST, Policy::INTRUSIVE_SET}) {
+    Projective_cover_kernel configured(input, 0, policy);
+    BOOST_CHECK(configured.build_generators() == realGen);
+    BOOST_CHECK(configured.create_complex() == output);
+  }
+  BOOST_CHECK_THROW(Projective_cover_kernel(input, 0, static_cast<Policy>(-1)), std::invalid_argument);
 }

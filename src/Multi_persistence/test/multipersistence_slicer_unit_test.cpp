@@ -20,15 +20,13 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/mpl/list.hpp>
 
+#include "runtime_test_fixtures.h"
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Slicer.h>
 #include <gudhi/Thread_safe_slicer.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_filtration/Nested_array_filtration.h>
 #include <gudhi/Multi_parameter_filtration_value.h>
-#include <gudhi/Multi_persistence/Persistence_interface_homology.h>
-#include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
-#include <gudhi/Multi_persistence/Persistence_interface_vineyard.h>
 #include <gudhi/Multi_persistence/Box.h>
 #include <gudhi/Multi_persistence/Line.h>
 
@@ -37,9 +35,6 @@ using Gudhi::multi_filtration::Multi_parameter_filtration_value;
 using Gudhi::multi_filtration::Nested_array_filtration;
 using Gudhi::multi_persistence::Line;
 using Gudhi::multi_persistence::Multi_parameter_filtered_complex;
-using Gudhi::multi_persistence::Persistence_interface_cohomology;
-using Gudhi::multi_persistence::Persistence_interface_homology;
-using Gudhi::multi_persistence::Persistence_interface_vineyard;
 using Gudhi::multi_persistence::Slicer;
 using Gudhi::multi_persistence::Thread_safe_slicer;
 
@@ -54,54 +49,41 @@ using Multi_dimensional_flat_barcode = std::vector<Flat_barcode>;
 using Test_barcode = std::vector<std::pair<T, T>>;
 using Test_multi_dimensional_barcode = std::vector<Test_barcode>;
 
-struct Multi_persistence_r_options
-    : Gudhi::persistence_matrix::Default_options<Gudhi::persistence_matrix::Column_types::INTRUSIVE_SET, true> {
-  using Index = I;
-  using Dimension = D;
-  static const bool has_column_pairings = true;
-};
-
-struct Multi_persistence_ru_options : Multi_persistence_r_options {
-  static const bool can_retrieve_representative_cycles = true;
-};
-
-struct Multi_persistence_chain_options : Multi_persistence_ru_options {
-  static const bool is_of_boundary_type = false;
-  static const Gudhi::persistence_matrix::Column_indexation_types column_indexation_type =
-      Gudhi::persistence_matrix::Column_indexation_types::POSITION;
-};
-
-struct Multi_persistence_vineyard_ru_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = true;
-};
-
-struct Multi_persistence_vineyard_chain_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = false;
-};
-
 using Flat_MFV = Multi_parameter_filtration_value<Flat_array_filtration<T>>;
 using Nested_MFV = Multi_parameter_filtration_value<Nested_array_filtration<T>>;
 
 using list_of_tested_variants =
-    boost::mpl::list<Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_r_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_cohomology<Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_r_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_cohomology<Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>>;
+    boost::mpl::list<runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::R, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::R, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>>;
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_rep_cycle_input_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_rep_cycle_input_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<T>;
 
   BC bc = {{}, {}, {}, {}, {}, {0, 4}, {1, 4}, {0, 1}, {2, 4}, {3, 4}, {2, 3}, {1, 3}, {5, 6, 7}, {8, 9, 10}};
@@ -123,15 +105,15 @@ Multi_parameter_filtered_complex<Fil, I, D> build_rep_cycle_input_complex() {
            ini{12, 12},
            ini{13, 13}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_rep_cycle_input_complex2() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_rep_cycle_input_complex2() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<T>;
 
   BC bc = {{},     {},     {},     {},     {},        {0, 4},     {1, 4},    {0, 1},
@@ -155,15 +137,15 @@ Multi_parameter_filtered_complex<Fil, I, D> build_rep_cycle_input_complex2() {
            ini{13, 13},
            ini{14, 14}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_simple_input_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<T>;
 
   BC bc = {{}, {}, {}, {0, 1}, {1, 2}, {0, 2}, {3, 4, 5}, {}, {1, 7}};
@@ -178,7 +160,7 @@ Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex() {
            ini{5, 6, 8},
            ini{5, 7, 8}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 template <class Slicer>
@@ -187,7 +169,7 @@ void test_slicer_constructors(const Slicer& s) {
   BOOST_CHECK_EQUAL(s.get_number_of_parameters(), 3);
   BOOST_CHECK_EQUAL(s.get_current_order().size(), 0);
   BOOST_CHECK_EQUAL(s.get_slice().size(), 9);
-  BOOST_CHECK(!s.get_persistence_algorithm().is_initialized());
+  BOOST_CHECK(!s.persistence_computation_is_initialized());
 }
 
 template <class Slicer>
@@ -196,44 +178,42 @@ void test_slicer_constructors_empty(const Slicer& s) {
   BOOST_CHECK_EQUAL(s.get_number_of_parameters(), 0);
   BOOST_CHECK(s.get_current_order().empty());
   BOOST_CHECK(s.get_slice().empty());
-  BOOST_CHECK(!s.get_persistence_algorithm().is_initialized());
+  BOOST_CHECK(!s.persistence_computation_is_initialized());
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_constructors, Slicer_t, list_of_tested_variants) {
-  using Fil = typename Slicer_t::Filtration_value;
-  using OtherSlicer =
-      Slicer<Multi_parameter_filtration_value<Flat_array_filtration<long int>>,
-             Persistence_interface_cohomology<Multi_parameter_filtration_value<Flat_array_filtration<long int>>>>;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_constructors, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
+  using OtherSlicer = Slicer;
 
-  Slicer_t empty;
+  Slicer empty({}, Config::options());
   test_slicer_constructors_empty(empty);
-  test_slicer_constructors_empty(empty.weak_copy());
+  test_slicer_constructors_empty(empty.fresh_worker());
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer_t s1(cpx);
+  Slicer s1(cpx, Config::options());
   test_slicer_constructors(s1);
-  test_slicer_constructors(s1.weak_copy());
+  test_slicer_constructors(s1.fresh_worker());
 
-  Slicer_t s2(std::move(cpx));
-  BOOST_CHECK_EQUAL(cpx.get_number_of_cycle_generators(), 0);
+  Slicer s2(std::move(cpx), Config::options());
   test_slicer_constructors(s2);
-  test_slicer_constructors(s2.weak_copy());
+  test_slicer_constructors(s2.fresh_worker());
 
-  Slicer_t copy(s1);
+  Slicer copy(s1);
   test_slicer_constructors(copy);
-  test_slicer_constructors(copy.weak_copy());
+  test_slicer_constructors(copy.fresh_worker());
 
-  OtherSlicer copy2(copy);
+  OtherSlicer copy2(copy.get_filtered_complex().astype(Gudhi::multi_persistence::Grade_scalar::Int64),
+                    {Gudhi::multi_persistence::Backend_kind::Cohomology});
   test_slicer_constructors(copy2);
-  OtherSlicer copy3 = copy;
+  OtherSlicer copy3 = copy2;
   test_slicer_constructors(copy3);
 
-  Slicer_t move(std::move(s2));
+  Slicer move(std::move(s2));
   test_slicer_constructors_empty(s2);
-  test_slicer_constructors_empty(s2.weak_copy());
+  test_slicer_constructors_empty(s2.fresh_worker());
   test_slicer_constructors(move);
-  test_slicer_constructors(move.weak_copy());
+  test_slicer_constructors(move.fresh_worker());
 
   Thread_safe_slicer tss(s1);
   test_slicer_constructors(tss);
@@ -243,7 +223,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_constructors, Slicer_t, list_of_tested_vari
 
 template <class Slicer>
 void test_slicer_accessors(const Slicer& s) {
-  using Fil = typename Slicer::Filtration_value;
+  using Fil = Flat_MFV;
   using B = std::vector<typename Slicer::Index>;
 
   auto box = s.get_bounding_box();
@@ -266,34 +246,34 @@ void test_slicer_accessors(const Slicer& s) {
   BOOST_CHECK_EQUAL(s.get_dimension(6), 2);
   BOOST_CHECK_EQUAL(s.get_dimension(7), 0);
   BOOST_CHECK_EQUAL(s.get_dimension(8), 1);
-  BOOST_CHECK(s.get_filtration_value(0) == Fil({0, 2, 2}));
-  BOOST_CHECK(s.get_filtration_value(1) == Fil({0, 2, 1}));
-  BOOST_CHECK(s.get_filtration_value(2) == Fil({0, 1, 3}));
-  BOOST_CHECK(s.get_filtration_value(3) == Fil({3, 2, 3}));
-  BOOST_CHECK(s.get_filtration_value(4) == Fil({3, 4, 5}));
-  BOOST_CHECK(s.get_filtration_value(5) == Fil({6, 3, 5}));
-  BOOST_CHECK(s.get_filtration_value(6) == Fil({6, 5, 6}));
-  BOOST_CHECK(s.get_filtration_value(7) == Fil({5, 6, 8}));
-  BOOST_CHECK(s.get_filtration_value(8) == Fil({5, 7, 8}));
-  BOOST_CHECK(s.get_boundary(0) == B{});
-  BOOST_CHECK(s.get_boundary(1) == B{});
-  BOOST_CHECK(s.get_boundary(2) == B{});
-  BOOST_CHECK(s.get_boundary(3) == (B{0, 1}));
-  BOOST_CHECK(s.get_boundary(4) == (B{1, 2}));
-  BOOST_CHECK(s.get_boundary(5) == (B{0, 2}));
-  BOOST_CHECK(s.get_boundary(6) == (B{3, 4, 5}));
-  BOOST_CHECK(s.get_boundary(7) == B{});
-  BOOST_CHECK(s.get_boundary(8) == (B{1, 7}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[0] == Fil({0, 2, 2}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[1] == Fil({0, 2, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[2] == Fil({0, 1, 3}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[3] == Fil({3, 2, 3}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[4] == Fil({3, 4, 5}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[5] == Fil({6, 3, 5}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[6] == Fil({6, 5, 6}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[7] == Fil({5, 6, 8}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[8] == Fil({5, 7, 8}));
+  BOOST_CHECK(runtime_test::boundary(s, 0) == B{});
+  BOOST_CHECK(runtime_test::boundary(s, 1) == B{});
+  BOOST_CHECK(runtime_test::boundary(s, 2) == B{});
+  BOOST_CHECK(runtime_test::boundary(s, 3) == (B{0, 1}));
+  BOOST_CHECK(runtime_test::boundary(s, 4) == (B{1, 2}));
+  BOOST_CHECK(runtime_test::boundary(s, 5) == (B{0, 2}));
+  BOOST_CHECK(runtime_test::boundary(s, 6) == (B{3, 4, 5}));
+  BOOST_CHECK(runtime_test::boundary(s, 7) == B{});
+  BOOST_CHECK(runtime_test::boundary(s, 8) == (B{1, 7}));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_accessors, Slicer, list_of_tested_variants) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_accessors, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_accessors(s);
-  test_slicer_accessors(s.weak_copy());
+  test_slicer_accessors(s.fresh_worker());
   test_slicer_accessors(Thread_safe_slicer(s));
 }
 
@@ -308,66 +288,97 @@ void test_slicer_slice_modifiers(Slicer& s) {
   BOOST_CHECK(s.get_slice() == (std::vector<T>{1, 1, 2, 3, 4, 6, 6, 7, 7}));
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Slicer, list_of_tested_variants) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_simple_input_complex<Fil>();
+  const auto sourceSnapshot = cpx;
+  const auto sourceValues = runtime_test::values<Fil>(cpx);
+  const auto sourceBoundaries = runtime_test::boundaries(cpx);
+  const auto sourceDimensions = runtime_test::dimensions(cpx);
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_slice_modifiers(s);
-  Thread_safe_slicer wc = s.weak_copy();
+  Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_slice_modifiers(wc);
   Thread_safe_slicer tss(s);
   test_slicer_slice_modifiers(tss);
+  s.initialize_persistence_computation();
+  auto retainedWorker = s.clone();
+  const auto originalSlice = retainedWorker.get_slice();
+  const auto originalOrder = retainedWorker.get_current_order();
+  const auto originalBarcode = retainedWorker.get_flat_barcode();
 
   std::vector<std::vector<T>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
   s.coarsen_on_grid(grid, false);
+  BOOST_CHECK(!s.persistence_computation_is_initialized());
+  BOOST_CHECK(cpx == sourceSnapshot);
+  BOOST_CHECK(runtime_test::values<Fil>(cpx) == sourceValues);
+  BOOST_CHECK(retainedWorker.get_filtered_complex() == sourceSnapshot);
+  BOOST_CHECK(retainedWorker.get_slice() == originalSlice);
+  BOOST_CHECK(retainedWorker.get_current_order() == originalOrder);
+  BOOST_CHECK(retainedWorker.get_flat_barcode() == originalBarcode);
+  BOOST_CHECK(runtime_test::values<Fil>(wc) == sourceValues);
+  BOOST_CHECK(runtime_test::values<Fil>(tss) == sourceValues);
 
-  BOOST_CHECK(s.get_filtration_value(0) == Fil({0, 3, 4}));
-  BOOST_CHECK(s.get_filtration_value(1) == Fil({0, 3, 0}));
-  BOOST_CHECK(s.get_filtration_value(2) == Fil({0, 0, 4}));
-  BOOST_CHECK(s.get_filtration_value(3) == Fil({4, 3, 4}));
-  BOOST_CHECK(s.get_filtration_value(4) == Fil({4, 3, 4}));
-  BOOST_CHECK(s.get_filtration_value(5) == Fil({8, 3, 4}));
-  BOOST_CHECK(s.get_filtration_value(6) == Fil({8, 6, 8}));
-  BOOST_CHECK(s.get_filtration_value(7) == Fil({4, 6, 8}));
-  BOOST_CHECK(s.get_filtration_value(8) == Fil({4, 6, 8}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[0] == Fil({0, 3, 4}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[1] == Fil({0, 3, 0}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[2] == Fil({0, 0, 4}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[3] == Fil({4, 3, 4}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[4] == Fil({4, 3, 4}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[5] == Fil({8, 3, 4}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[6] == Fil({8, 6, 8}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[7] == Fil({4, 6, 8}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[8] == Fil({4, 6, 8}));
+  const auto snappedSnapshot = s.get_filtered_complex();
+  const auto snappedValues = runtime_test::values<Fil>(s);
 
   s.coarsen_on_grid(grid, true);
 
-  BOOST_CHECK(s.get_filtration_value(0) == Fil({0, 1, 1}));
-  BOOST_CHECK(s.get_filtration_value(1) == Fil({0, 1, 0}));
-  BOOST_CHECK(s.get_filtration_value(2) == Fil({0, 0, 1}));
-  BOOST_CHECK(s.get_filtration_value(3) == Fil({2, 1, 1}));
-  BOOST_CHECK(s.get_filtration_value(4) == Fil({2, 1, 1}));
-  BOOST_CHECK(s.get_filtration_value(5) == Fil({3, 1, 1}));
-  BOOST_CHECK(s.get_filtration_value(6) == Fil({3, 2, 2}));
-  BOOST_CHECK(s.get_filtration_value(7) == Fil({2, 2, 2}));
-  BOOST_CHECK(s.get_filtration_value(8) == Fil({2, 2, 2}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[0] == Fil({0, 1, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[1] == Fil({0, 1, 0}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[2] == Fil({0, 0, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[3] == Fil({2, 1, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[4] == Fil({2, 1, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[5] == Fil({3, 1, 1}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[6] == Fil({3, 2, 2}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[7] == Fil({2, 2, 2}));
+  BOOST_CHECK(runtime_test::values<Fil>(s)[8] == Fil({2, 2, 2}));
+  BOOST_CHECK(runtime_test::values<Fil>(snappedSnapshot) == snappedValues);
+  BOOST_CHECK(cpx == sourceSnapshot);
+  BOOST_CHECK(runtime_test::values<Fil>(cpx) == sourceValues);
 
-  Slicer s2(cpx);
-  s2.prune_above_dimension(0);
+  Slicer s2(cpx, Config::options());
+  const auto pruned = s2.prune_above_dimension(0);
+  // Unordered inputs are pruned in colex order of their unchanged source grades.
+  BOOST_CHECK(pruned.new_to_old == (std::vector<I>{1, 0, 2, 7}));
+  BOOST_REQUIRE_EQUAL(pruned.old_to_new.size(), sourceValues.size());
+  for (I cell = 0; cell < pruned.new_to_old.size(); ++cell)
+    BOOST_CHECK_EQUAL(pruned.old_to_new[pruned.new_to_old[cell]], cell);
+  for (I cell : {I{3}, I{4}, I{5}, I{6}, I{8}})
+    BOOST_CHECK_EQUAL(pruned.old_to_new[cell], std::numeric_limits<I>::max());
+  BOOST_CHECK(s2.get_filtered_complex() == pruned.complex);
   BOOST_CHECK_EQUAL(s2.get_number_of_cycle_generators(), 4);
   BOOST_CHECK_EQUAL(s2.get_number_of_parameters(), 3);
   BOOST_CHECK_EQUAL(s2.get_dimension(0), 0);
   BOOST_CHECK_EQUAL(s2.get_dimension(1), 0);
   BOOST_CHECK_EQUAL(s2.get_dimension(2), 0);
   BOOST_CHECK_EQUAL(s2.get_dimension(3), 0);
-  BOOST_CHECK(s2.get_filtration_value(0) == Fil({0, 2, 1}));
-  BOOST_CHECK(s2.get_filtration_value(1) == Fil({0, 2, 2}));
-  BOOST_CHECK(s2.get_filtration_value(2) == Fil({0, 1, 3}));
-  BOOST_CHECK(s2.get_filtration_value(3) == Fil({5, 6, 8}));
+  const auto prunedValues = runtime_test::values<Fil>(s2);
+  BOOST_REQUIRE_EQUAL(prunedValues.size(), pruned.new_to_old.size());
+  for (I cell = 0; cell < pruned.new_to_old.size(); ++cell)
+    BOOST_CHECK(prunedValues[cell] == sourceValues[pruned.new_to_old[cell]]);
   BOOST_CHECK(s2.get_boundary(0).empty());
   BOOST_CHECK(s2.get_boundary(1).empty());
   BOOST_CHECK(s2.get_boundary(2).empty());
   BOOST_CHECK(s2.get_boundary(3).empty());
 
-  Slicer s3(cpx);
+  Slicer s3(cpx, Config::options());
   std::vector<std::vector<T>> real = {{0., 1. / 6., 1. / 7.},      {0., 1. / 6., 0.},           {0., 0., 2. / 7.},
                                       {1. / 2., 1. / 6., 2. / 7.}, {1. / 2., 1. / 2., 4. / 7.}, {1., 1. / 3., 4. / 7.},
                                       {1., 2. / 3., 5. / 7.},      {5. / 6., 5. / 6., 1.},      {5. / 6., 1., 1.}};
   s3.normalize_filtration_values();
-  const auto& fils1 = s3.get_filtration_values();
+  const auto& fils1 = runtime_test::values<Fil>(s3);
   BOOST_CHECK_EQUAL(fils1.size(), real.size());
   for (std::size_t i = 0; i < real.size(); ++i) {
     BOOST_CHECK_EQUAL(fils1[i].num_parameters(), real[i].size());
@@ -376,12 +387,12 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Slicer, list_of_tested_variants)
     }
   }
 
-  Slicer s4(cpx);
+  Slicer s4(cpx, Config::options());
   real = {{0., 1. / 2., 1. / 2.},      {0., 1. / 2., 1. / 4.}, {0., 1. / 4., 3. / 4.},
           {3. / 4., 1. / 2., 3. / 4.}, {3. / 4., 1., 5. / 4.}, {3. / 2., 3. / 4., 5. / 4.},
           {3. / 2., 5. / 4., 3. / 2.}, {5. / 4., 3. / 2., 2.}, {5. / 4., 7. / 4., 2.}};
   s4.normalize_filtration_values(Gudhi::multi_persistence::Box<T>({0, 0, 0}, {4, 4, 4}));
-  const auto& fils2 = s4.get_filtration_values();
+  const auto& fils2 = runtime_test::values<Fil>(s4);
   BOOST_CHECK_EQUAL(fils2.size(), real.size());
   for (std::size_t i = 0; i < real.size(); ++i) {
     BOOST_CHECK_EQUAL(fils2[i].num_parameters(), real[i].size());
@@ -389,6 +400,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Slicer, list_of_tested_variants)
       BOOST_CHECK_EQUAL(fils2[i](0, j), real[i][j]);
     }
   }
+  BOOST_CHECK(cpx == sourceSnapshot);
+  BOOST_CHECK(runtime_test::values<Fil>(cpx) == sourceValues);
+  BOOST_CHECK(runtime_test::boundaries(cpx) == sourceBoundaries);
+  BOOST_CHECK(runtime_test::dimensions(cpx) == sourceDimensions);
+  BOOST_CHECK(retainedWorker.get_filtered_complex() == sourceSnapshot);
+  BOOST_CHECK(retainedWorker.get_slice() == originalSlice);
+  BOOST_CHECK(retainedWorker.get_current_order() == originalOrder);
+  BOOST_CHECK(retainedWorker.get_flat_barcode() == originalBarcode);
 }
 
 Test_multi_dimensional_barcode get_barcode(const Barcode& barcode) {
@@ -505,7 +524,7 @@ void test_slicer_persistence(Slicer& s) {
   test_barcode(s.template get_flat_barcode<true>());
   test_barcode(s.template get_flat_barcode<false>());
 
-  if constexpr (!Slicer::Persistence::is_vine) {
+  if (!s.backend_options().vineyard) {
     s.initialize_persistence_computation(true);
 
     BOOST_CHECK(s.persistence_computation_is_initialized());
@@ -518,28 +537,36 @@ void test_slicer_persistence(Slicer& s) {
   }
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_persistence, Slicer, list_of_tested_variants) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_persistence, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_persistence(s);
-  Thread_safe_slicer wc = s.weak_copy();
+  Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_persistence(wc);
   Thread_safe_slicer tss(s);
   test_slicer_persistence(tss);
 }
 
 using list_of_tested_variants2 =
-    boost::mpl::list<Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>>;
+    boost::mpl::list<runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>>;
 
 template <class Slicer>
 void test_slicer_vineyard(Slicer& s) {
@@ -602,14 +629,14 @@ void test_slicer_vineyard(Slicer& s) {
   BOOST_CHECK_EQUAL(bc[2].size(), 0);
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_vineyard, Slicer, list_of_tested_variants2) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_vineyard, Config, list_of_tested_variants2) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_vineyard(s);
-  Thread_safe_slicer wc = s.weak_copy();
+  Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_vineyard(wc);
   Thread_safe_slicer tss(s);
   test_slicer_vineyard(tss);
@@ -715,32 +742,34 @@ void test_slicer_rep_cycles2(Slicer& s) {
   BOOST_CHECK_EQUAL(persCycles.size(), 0);
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_rep_cycles, Slicer, list_of_tested_variants2) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_rep_cycles, Config, list_of_tested_variants2) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_rep_cycle_input_complex<Fil>();
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_rep_cycles(s);
-  Thread_safe_slicer wc = s.weak_copy();
+  Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_rep_cycles(wc);
   Thread_safe_slicer tss(s);
   test_slicer_rep_cycles(tss);
 
   cpx = build_rep_cycle_input_complex2<Fil>();
 
-  Slicer s2(cpx);
+  Slicer s2(cpx, Config::options());
   test_slicer_rep_cycles2(s2);
-  Thread_safe_slicer wc2 = s2.weak_copy();
+  Thread_safe_slicer wc2 = s2.fresh_worker();
   test_slicer_rep_cycles2(wc2);
   Thread_safe_slicer tss2(s2);
   test_slicer_rep_cycles2(tss2);
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_serialization, Slicer, list_of_tested_variants) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_serialization, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
 
-  Slicer s(build_simple_input_complex<Fil>());
+  Slicer s(build_simple_input_complex<Fil>(), Config::options());
+  s.set_slice({0, 1, 2, 3, 4, 5, 6, 7, 8});
+  s.initialize_persistence_computation();
   char* buffer = new char[1024];
   char* ptr = buffer;
 
@@ -748,13 +777,194 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_serialization, Slicer, list_of_tested_varia
   ptr = serialize_value_to_char_buffer(s, ptr);
   BOOST_CHECK_EQUAL(serSize, ptr - buffer);
 
-  Slicer copy;
+  Slicer copy({}, Config::options());
   const char* c_ptr = buffer;
   c_ptr = deserialize_value_from_char_buffer(copy, c_ptr);
   BOOST_CHECK_EQUAL(serSize, c_ptr - buffer);
 
   BOOST_CHECK(s == copy);
   BOOST_CHECK(s.get_slice() == copy.get_slice());
+  BOOST_CHECK(!copy.persistence_computation_is_initialized());
+  const auto barcode = s.get_flat_barcode();
+  std::vector<char> bytes(buffer, buffer + serSize);
+  auto malformed = bytes;
+  malformed[0] ^= 1;
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(s, std::span<const char>(malformed)), std::invalid_argument);
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(s, std::span<const char>(bytes.data(), bytes.size() - 1)),
+                    std::invalid_argument);
+  auto trailing = bytes;
+  trailing.push_back('\0');
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(s, std::span<const char>(trailing)), std::invalid_argument);
+  BOOST_CHECK(s.persistence_computation_is_initialized());
+  BOOST_CHECK(s.get_flat_barcode() == barcode);
+  BOOST_CHECK(s == copy);
+  BOOST_CHECK(s.get_slice() == copy.get_slice());
+  const auto end = deserialize_value_from_char_buffer(copy, std::span<const char>(bytes));
+  BOOST_CHECK(end == bytes.data() + bytes.size());
+  BOOST_CHECK(s == copy);
+  BOOST_CHECK(s.get_slice() == copy.get_slice());
+  BOOST_CHECK(!copy.persistence_computation_is_initialized());
 
   delete[] buffer;
+}
+
+namespace {
+bool reject_backend_construction = false;
+std::unique_ptr<Gudhi::multi_persistence::Persistence_backend> transactional_test_factory(
+    const Gudhi::multi_persistence::Backend_options& options) {
+  if (reject_backend_construction) throw std::runtime_error("Injected backend construction failure.");
+  return Gudhi::multi_persistence::make_persistence_backend(options);
+}
+Multi_parameter_filtered_complex lifetime_complex(double second_birth = 1) {
+  return runtime_test::complex<Flat_MFV>({{}, {}, {0, 1}}, {0, 0, 1}, {{0, 0}, {second_birth, second_birth}, {2, 2}});
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, list_of_tested_variants) {
+  using Fil = typename Config::grade_type;
+  const auto options = Config::options();
+  auto escaped = [&] {
+    Slicer parent(lifetime_complex(), options);
+    parent.set_slice({0, 1, 2});
+    parent.initialize_persistence_computation();
+    return parent.clone();
+  }();
+  const auto expected = escaped.template get_flat_barcode<false>();
+  BOOST_CHECK(escaped.persistence_computation_is_initialized());
+  BOOST_CHECK(escaped.template get_flat_barcode<false>() == expected);
+
+  auto escapedFresh = [&] {
+    Slicer parent(lifetime_complex(), options);
+    parent.set_slice({0, 1, 2});
+    parent.initialize_persistence_computation();
+    return parent.fresh_worker();
+  }();
+  BOOST_CHECK(!escapedFresh.persistence_computation_is_initialized());
+  BOOST_CHECK(escapedFresh.get_slice() == escaped.get_slice());
+  escapedFresh.initialize_persistence_computation();
+  BOOST_CHECK(escapedFresh.template get_flat_barcode<false>() == expected);
+
+  Slicer parent(lifetime_complex(), options);
+  parent.set_slice({0, 1, 2});
+  parent.initialize_persistence_computation();
+  auto retainedWorker = parent.clone();
+  const auto retainedSnapshot = parent.get_filtered_complex();
+  const auto topology = retainedSnapshot.topology_view();
+  const auto grades = retainedSnapshot.grade_view();
+  Slicer moved(std::move(parent));
+  moved = Slicer(lifetime_complex(0.5), options);
+  BOOST_CHECK(retainedWorker.template get_flat_barcode<false>() == expected);
+  BOOST_CHECK_EQUAL(topology.size(), 3);
+  BOOST_CHECK_EQUAL(topology.boundary(2)[0], 0);
+  BOOST_CHECK_EQUAL(topology.boundary(2)[1], 1);
+  BOOST_CHECK(grades.scalar == Gudhi::multi_persistence::Grade_scalar::Float64);
+  BOOST_CHECK_EQUAL(static_cast<const double*>(grades.values)[2], 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(retainedSnapshot)[1](0, 0), 1);
+
+  Slicer copied(retainedSnapshot, options);
+  copied.set_slice({0, 1, 2});
+  copied.initialize_persistence_computation();
+  Slicer assigned(lifetime_complex(0.5), options);
+  assigned = copied;
+  BOOST_CHECK(!assigned.persistence_computation_is_initialized());
+  BOOST_CHECK(assigned.get_slice() == copied.get_slice());
+  assigned = assigned;
+  BOOST_CHECK(assigned.get_filtered_complex() == retainedSnapshot);
+  assigned.initialize_persistence_computation();
+  BOOST_CHECK(assigned.template get_flat_barcode<false>() == expected);
+
+  auto target = Slicer(lifetime_complex(0.5), options).fresh_worker();
+  target = retainedWorker;
+  target = target;
+  BOOST_CHECK(target.persistence_computation_is_initialized());
+  BOOST_CHECK(target.get_filtered_complex() == retainedSnapshot);
+  BOOST_CHECK(target.template get_flat_barcode<false>() == expected);
+  retainedWorker = Slicer(lifetime_complex(0.5), options).fresh_worker();
+  BOOST_CHECK(target.template get_flat_barcode<false>() == expected);
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(initialized_clone_diverges_without_mutating_source, Config, list_of_tested_variants) {
+  Slicer parent(lifetime_complex(), Config::options());
+  parent.set_slice({0, 1, 2});
+  parent.initialize_persistence_computation();
+  const auto original = parent.template get_flat_barcode<false>();
+  const auto originalOrder = parent.get_current_order();
+  auto clone = parent.clone();
+  BOOST_CHECK(clone.persistence_computation_is_initialized());
+  BOOST_CHECK(clone.template get_flat_barcode<false>() == original);
+  clone.set_slice({5, 3, 7});
+  clone.update_persistence_computation();
+  auto changed = clone.template get_flat_barcode<false>();
+  std::sort(changed.begin(), changed.end());
+  const auto inf = std::numeric_limits<double>::infinity();
+  const Flat_barcode expected = {{3, inf}, {5, 7}};
+  BOOST_CHECK(changed == expected);
+  BOOST_CHECK(parent.template get_flat_barcode<false>() == original);
+  BOOST_CHECK(parent.get_current_order() == originalOrder);
+  BOOST_CHECK(parent.get_slice() == (std::vector<double>{0, 1, 2}));
+  auto fresh = clone.fresh();
+  BOOST_CHECK(!fresh.persistence_computation_is_initialized());
+  BOOST_CHECK(fresh.get_slice() == clone.get_slice());
+  fresh.initialize_persistence_computation();
+  auto recomputed = fresh.template get_flat_barcode<false>();
+  std::sort(recomputed.begin(), recomputed.end());
+  BOOST_CHECK(recomputed == changed);
+}
+
+BOOST_AUTO_TEST_CASE(transactional_replacement_failure_preserves_initialized_state) {
+  Slicer parent(lifetime_complex(), {}, transactional_test_factory);
+  parent.set_slice({0, 1, 2});
+  parent.initialize_persistence_computation();
+  const auto snapshot = parent.get_filtered_complex();
+  const auto order = parent.get_current_order();
+  const auto barcode = parent.get_flat_barcode();
+  auto worker = parent.clone();
+  const auto replacement = lifetime_complex(0.5);
+  reject_backend_construction = true;
+  BOOST_CHECK_THROW(parent.replace_complex(replacement), std::runtime_error);
+  reject_backend_construction = false;
+  BOOST_CHECK(parent.get_filtered_complex() == snapshot);
+  BOOST_CHECK(parent.persistence_computation_is_initialized());
+  BOOST_CHECK(parent.get_current_order() == order);
+  BOOST_CHECK(parent.get_flat_barcode() == barcode);
+  BOOST_CHECK(parent.get_slice() == (std::vector<double>{0, 1, 2}));
+  BOOST_CHECK(worker.get_flat_barcode() == barcode);
+
+  BOOST_CHECK_THROW(parent.coarsen_on_grid({{0, 1}}), std::invalid_argument);
+  BOOST_CHECK(parent.get_filtered_complex() == snapshot);
+  BOOST_CHECK(parent.get_flat_barcode() == barcode);
+  parent.replace_complex(replacement);
+  BOOST_CHECK(!parent.persistence_computation_is_initialized());
+  BOOST_CHECK(parent.get_filtered_complex() == replacement);
+  BOOST_CHECK(worker.get_filtered_complex() == snapshot);
+  BOOST_CHECK(worker.get_flat_barcode() == barcode);
+}
+
+BOOST_AUTO_TEST_CASE(slicer_serialization_preserves_exact_int64_grades) {
+  using namespace Gudhi::multi_persistence;
+  const std::int64_t big = INT64_C(9007199254740993);
+  const auto negativeInfinity = std::numeric_limits<std::int64_t>::lowest();
+  const auto positiveInfinity = std::numeric_limits<std::int64_t>::max();
+  const std::vector<std::vector<std::int64_t>> grades = {{big, negativeInfinity}, {positiveInfinity, big + 2}};
+  Slicer source(
+      Multi_parameter_filtered_complex(runtime_test::Boundaries{{}, {}}, runtime_test::Dimensions{0, 0}, grades));
+  source.set_slice({1.25, 2.5});
+  source.initialize_persistence_computation();
+  std::vector<char> bytes(get_serialization_size_of(source));
+  BOOST_CHECK(serialize_value_to_char_buffer(source, bytes.data()) == bytes.data() + bytes.size());
+  Slicer restored;
+  BOOST_CHECK(deserialize_value_from_char_buffer(restored, std::span<const char>(bytes)) ==
+              bytes.data() + bytes.size());
+  BOOST_CHECK(restored.get_filtered_complex() == source.get_filtered_complex());
+  const auto view = restored.grade_view();
+  BOOST_CHECK(view.scalar == Grade_scalar::Int64);
+  BOOST_REQUIRE_EQUAL(view.value_count, 4);
+  const auto values = static_cast<const std::int64_t*>(view.values);
+  BOOST_CHECK_EQUAL(values[0], big);
+  BOOST_CHECK_EQUAL(values[1], negativeInfinity);
+  BOOST_CHECK_EQUAL(values[2], positiveInfinity);
+  BOOST_CHECK_EQUAL(values[3], big + 2);
+  BOOST_CHECK(restored.get_slice() == (std::vector<double>{1.25, 2.5}));
+  BOOST_CHECK(!restored.persistence_computation_is_initialized());
+  BOOST_CHECK(source.persistence_computation_is_initialized());
 }

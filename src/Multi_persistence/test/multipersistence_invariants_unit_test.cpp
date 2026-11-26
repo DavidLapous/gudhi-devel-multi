@@ -349,7 +349,8 @@ void check_sparse_rank_is_consistent_with_dense(bool ignoreInf) {
             int integrated = 0;
             for (std::size_t p = 0; p < sparse.values.size(); ++p) {
               const Idx* c = &sparse.coordinates[5 * p];
-              if (c[0] == d && c[1] <= i && c[2] <= j && k <= c[3] && l <= c[4]) integrated += sparse.values[p];
+              // sparse rank deaths are exclusive: the class is dead at its death coordinate
+              if (c[0] == d && c[1] <= i && c[2] <= j && k < c[3] && l < c[4]) integrated += sparse.values[p];
             }
             BOOST_CHECK_EQUAL(integrated, dense.first[(((d * 3 + i) * 3 + j) * 3 + k) * 3 + l]);
           }

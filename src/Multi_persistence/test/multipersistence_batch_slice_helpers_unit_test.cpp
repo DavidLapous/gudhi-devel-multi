@@ -20,6 +20,7 @@
 
 #include <gudhi/simple_mdspan.h>
 #include <gudhi/Simplex_tree.h>
+#include "runtime_test_fixtures.h"
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_filtration/Nested_array_filtration.h>
@@ -29,18 +30,12 @@
 #include <gudhi/Thread_safe_slicer.h>
 #include <gudhi/multi_simplex_tree_helpers.h>
 #include <gudhi/multi_persistence_landscapes.h>
-#include <gudhi/Multi_persistence/Persistence_interface_homology.h>
-#include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
-#include <gudhi/Multi_persistence/Persistence_interface_vineyard.h>
 
 using Gudhi::multi_filtration::Flat_array_filtration;
 using Gudhi::multi_filtration::Multi_parameter_filtration_value;
 using Gudhi::multi_filtration::Nested_array_filtration;
 using Gudhi::multi_persistence::compute_slicer_landscapes_on_grid;
 using Gudhi::multi_persistence::Multi_parameter_filtered_complex;
-using Gudhi::multi_persistence::Persistence_interface_cohomology;
-using Gudhi::multi_persistence::Persistence_interface_homology;
-using Gudhi::multi_persistence::Persistence_interface_vineyard;
 using Gudhi::multi_persistence::persistence_on_slices;
 using Gudhi::multi_persistence::Slicer;
 using Gudhi::multi_persistence::Thread_safe_slicer;
@@ -53,54 +48,41 @@ using Multi_dimensional_flat_barcode = std::vector<Flat_barcode>;
 using Test_barcode = std::vector<std::pair<T, T>>;
 using Test_multi_dimensional_barcode = std::vector<Test_barcode>;
 
-struct Multi_persistence_r_options
-    : Gudhi::persistence_matrix::Default_options<Gudhi::persistence_matrix::Column_types::INTRUSIVE_SET, true> {
-  using Index = I;
-  using Dimension = D;
-  static const bool has_column_pairings = true;
-};
-
-struct Multi_persistence_ru_options : Multi_persistence_r_options {
-  static const bool can_retrieve_representative_cycles = true;
-};
-
-struct Multi_persistence_chain_options : Multi_persistence_ru_options {
-  static const bool is_of_boundary_type = false;
-  static const Gudhi::persistence_matrix::Column_indexation_types column_indexation_type =
-      Gudhi::persistence_matrix::Column_indexation_types::POSITION;
-};
-
-struct Multi_persistence_vineyard_ru_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = true;
-};
-
-struct Multi_persistence_vineyard_chain_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = false;
-};
-
 using Flat_MFV = Multi_parameter_filtration_value<Flat_array_filtration<T>>;
 using Nested_MFV = Multi_parameter_filtration_value<Nested_array_filtration<T>>;
 
 using list_of_tested_slicer_variants =
-    boost::mpl::list<Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_r_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_cohomology<Flat_MFV>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Flat_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_r_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_ru_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_homology<Multi_persistence_chain_options, Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_cohomology<Nested_MFV>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>>,
-                     Slicer<Nested_MFV, Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>>;
+    boost::mpl::list<runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::R, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::R, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
+                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
+                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
+                                        Gudhi::multi_persistence::Matrix_form::Chain, true>>;
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_simple_input_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<T>;
 
   BC bc = {{}, {}, {}, {0, 1}, {1, 2}, {0, 2}, {3, 4, 5}, {}, {1, 7}};
@@ -108,7 +90,7 @@ Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex() {
   FC fc = {ini{0, 2, 2}, ini{0, 2, 1}, ini{0, 1, 3}, ini{3, 2, 3}, ini{3, 4, 5},
            ini{6, 3, 5}, ini{6, 5, 6}, ini{5, 6, 8}, ini{5, 7, 8}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 Test_multi_dimensional_barcode get_barcode(const Multi_dimensional_flat_barcode& barcode) {
@@ -129,7 +111,9 @@ void test_slicer_batch_persistence(Slicer& s) {
   using Index = typename Slicer::Index;
   T inf = std::numeric_limits<T>::infinity();
 
-  auto barcodes = persistence_on_slices<T>(s, {{0, 1, 1}, {2, 4, 2}, {2, 1, 0}}, {}, false);
+  const std::vector<std::vector<T>> points = {{0, 1, 1}, {2, 4, 2}, {2, 1, 0}};
+  const std::vector<std::vector<T>> defaultDirections;
+  auto barcodes = persistence_on_slices<T>(s, points, defaultDirections, false);
   std::vector<Test_multi_dimensional_barcode> orderedBarcodes(barcodes.size());
   Index i = 0;
   for (const auto& dgm : barcodes) {
@@ -169,7 +153,8 @@ void test_slicer_batch_persistence(Slicer& s) {
   BOOST_CHECK(orderedBarcodes[2][1][0] == (std::pair<T, T>(5, 6)));
   BOOST_CHECK_EQUAL(orderedBarcodes[2][2].size(), 0);
 
-  barcodes = persistence_on_slices<T>(s, {{0, 1, 1}, {2, 4, 2}, {2, 1, 0}}, {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}}, false);
+  const std::vector<std::vector<T>> directions(points.size(), std::vector<T>{1, 1, 1});
+  barcodes = persistence_on_slices<T>(s, points, directions, false);
   std::vector<Test_multi_dimensional_barcode> orderedBarcodes2(barcodes.size());
   i = 0;
   for (const auto& dgm : barcodes) {
@@ -180,25 +165,30 @@ void test_slicer_batch_persistence(Slicer& s) {
   BOOST_CHECK(orderedBarcodes == orderedBarcodes2);
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_batch_persistence, Slicer, list_of_tested_slicer_variants) {
-  using Fil = typename Slicer::Filtration_value;
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_batch_persistence, Config, list_of_tested_slicer_variants) {
+  using Fil = typename Config::grade_type;
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx);
+  Slicer s(cpx, Config::options());
   test_slicer_batch_persistence(s);
-  Thread_safe_slicer wc = s.weak_copy();
+  Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_batch_persistence(wc);
   Thread_safe_slicer tss(s);
   test_slicer_batch_persistence(tss);
+  auto detachedWorker = [&] {
+    Slicer owner(build_simple_input_complex<Fil>(), Config::options());
+    return owner.fresh_worker();
+  }();
+  test_slicer_batch_persistence(detachedWorker);
 }
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex2() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_simple_input_complex2() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<T>;
 
   BC bc = {{},     {},     {},     {},     {},     {},     {},     {},     {},     {},           {0, 2},      {0, 3},
@@ -208,7 +198,7 @@ Multi_parameter_filtered_complex<Fil, I, D> build_simple_input_complex2() {
            ini{0, 4},  ini{0, 6}, ini{4, 5}, ini{9, 3}, ini{11, 3}, ini{8, 6}, ini{3, 4}, ini{2, 2},
            ini{10, 6}, ini{5, 5}, ini{7, 6}, ini{1, 1}, ini{6, 6},  ini{9, 5}, ini{11, 6}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 template <class Slicer>
@@ -216,7 +206,7 @@ void test_slicer_landscapes(Slicer& s) {
   std::vector<T> xGrid = {0, 2, 4, 6, 8, 10, 12};
   std::vector<T> yGrid = {0, 3, 6, 9, 12, 15};
   std::vector<T> direction = {2, 1};
-  std::vector<T> ks = {0, 1, 2};
+  std::vector<std::size_t> ks = {0, 1, 2};
 
   std::vector<double> landscapes = compute_slicer_landscapes_on_grid(s, xGrid, yGrid, direction, 2, 3, 1, 0, ks, true);
   BOOST_CHECK_EQUAL(landscapes.size(), ks.size() * xGrid.size() * yGrid.size());
@@ -253,4 +243,17 @@ void test_slicer_landscapes(Slicer& s) {
       }
     }
   }
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_landscapes, Config, list_of_tested_slicer_variants) {
+  using Fil = typename Config::grade_type;
+  Slicer slicer(build_simple_input_complex2<Fil>(), Config::options());
+  test_slicer_landscapes(slicer);
+  auto worker = slicer.fresh_worker();
+  test_slicer_landscapes(worker);
+  auto detachedWorker = [&] {
+    Slicer owner(build_simple_input_complex2<Fil>(), Config::options());
+    return owner.fresh_worker();
+  }();
+  test_slicer_landscapes(detachedWorker);
 }

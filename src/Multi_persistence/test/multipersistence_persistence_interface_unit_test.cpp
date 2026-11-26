@@ -8,246 +8,318 @@
  *      - YYYY/MM Author: Description of the modification
  */
 
-#include <cstdint>  //std::uint32_t
+#include <algorithm>
+#include <limits>
+#include <tuple>
 #include <vector>
 
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE "multi_persistence"
 #include <boost/test/unit_test.hpp>
-#include <boost/mpl/list.hpp>
 
-#include <gudhi/Multi_persistence/Persistence_interface_homology.h>
+#include <gudhi/Multi_persistence/Persistence_backend.h>
 #include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
-#include <gudhi/Multi_persistence/Persistence_interface_vineyard.h>
-#include <gudhi/Multi_parameter_filtered_complex.h>
-#include <gudhi/Multi_filtration/Flat_array_filtration.h>
-#include <gudhi/Multi_parameter_filtration_value.h>
 
-using Gudhi::multi_filtration::Flat_array_filtration;
-using Gudhi::multi_filtration::Multi_parameter_filtration_value;
-using Gudhi::multi_persistence::Multi_parameter_filtered_complex;
-using Gudhi::multi_persistence::Persistence_interface_cohomology;
-using Gudhi::multi_persistence::Persistence_interface_homology;
-using Gudhi::multi_persistence::Persistence_interface_vineyard;
+using namespace Gudhi::multi_persistence;
 
-using I = std::uint32_t;
-using D = int;
-using Fil = Multi_parameter_filtration_value<Flat_array_filtration<double>>;
-using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-using FC = typename Complex::Filtration_value_container;
-using BC = typename Complex::Boundary_container;
-using DC = typename Complex::Dimension_container;
+namespace {
+struct Topology_fixture {
+  std::vector<Chain_offset> offsets{0};
+  std::vector<Cell_id> faces;
+  std::vector<Chain_dimension> dimensions;
 
-struct Multi_persistence_r_options
-    : Gudhi::persistence_matrix::Default_options<Gudhi::persistence_matrix::Column_types::INTRUSIVE_SET, true> {
-  using Index = I;
-  using Dimension = D;
-  static const bool has_column_pairings = true;
+  Topology_fixture(std::initializer_list<std::vector<Cell_id>> boundaries,
+                   std::initializer_list<Chain_dimension> degrees)
+      : dimensions(degrees) {
+    for (const auto& boundary : boundaries) {
+      faces.insert(faces.end(), boundary.begin(), boundary.end());
+      offsets.push_back(faces.size());
+    }
+  }
+  Topology_view view() const { return {offsets, faces, dimensions}; }
 };
 
-struct Multi_persistence_ru_options : Multi_persistence_r_options {
-  static const bool can_retrieve_representative_cycles = true;
-};
-
-struct Multi_persistence_chain_options : Multi_persistence_ru_options {
-  static const bool is_of_boundary_type = false;
-  static const Gudhi::persistence_matrix::Column_indexation_types column_indexation_type =
-      Gudhi::persistence_matrix::Column_indexation_types::POSITION;
-};
-
-struct Multi_persistence_vineyard_ru_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = true;
-};
-
-struct Multi_persistence_vineyard_chain_options : Gudhi::vineyard::Default_vineyard_options {
-  static constexpr bool is_RU = false;
-};
-
-using list_of_tested_variants =
-    boost::mpl::list<Persistence_interface_homology<Multi_persistence_r_options, Fil>,
-                     Persistence_interface_homology<Multi_persistence_ru_options, Fil>,
-                     Persistence_interface_homology<Multi_persistence_chain_options, Fil>,
-                     Persistence_interface_cohomology<Fil>,
-                     Persistence_interface_vineyard<Multi_persistence_vineyard_ru_options>,
-                     Persistence_interface_vineyard<Multi_persistence_vineyard_chain_options>>;
-
-Complex build_complex() {
-  using ini = std::initializer_list<typename Fil::value_type>;
-
-  BC bc = {{}, {0, 5}, {}, {}, {}, {}, {0, 4}, {5, 3}, {5, 4}, {2, 3}, {2, 4}, {3, 4}, {1, 6, 8}, {9, 10, 11}};
-  DC dc = {0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2};
-  FC fc = {ini{0, 1, 2},
-           ini{0, 1, 2},
-           ini{0, 1, 2},
-           ini{3, 4, 5},
-           ini{3, 4, 5},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8}};
-
-  return {bc, dc, fc};
+std::vector<Backend_options> variants() {
+  std::vector<Backend_options> result;
+  for (auto column : {Column_policy::UnorderedSet, Column_policy::Vector, Column_policy::IntrusiveSet}) {
+    for (auto form : {Matrix_form::R, Matrix_form::RU, Matrix_form::Chain}) {
+      result.push_back({Backend_kind::Matrix, form, column, false});
+      if (form != Matrix_form::R) result.push_back({Backend_kind::Matrix, form, column, true});
+    }
+  }
+  result.push_back({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::UnorderedSet, false});
+  return result;
 }
 
-Complex build_complex_vine() {
-  using ini = std::initializer_list<typename Fil::value_type>;
-
-  BC bc = {{}, {}, {}, {0, 1}, {1, 2}, {0, 2}, {3, 4, 5}, {}, {1, 7}};
-  DC dc = {0, 0, 0, 1, 1, 1, 2, 0, 1};
-  FC fc = {ini{0, 1, 2},
-           ini{0, 1, 2},
-           ini{0, 1, 2},
-           ini{3, 4, 5},
-           ini{3, 4, 5},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8},
-           ini{6, 7, 8}};
-
-  return {bc, dc, fc};
+using Pair_key = std::tuple<Cell_id, Cell_id, bool, Chain_dimension>;
+std::vector<Pair_key> pair_keys(const std::vector<Endpoint_pair>& pairs) {
+  std::vector<Pair_key> keys;
+  for (const auto& pair : pairs) keys.emplace_back(pair.birth, pair.death, pair.essential, pair.dimension);
+  std::sort(keys.begin(), keys.end());
+  return keys;
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(interface_constructors, Interface, list_of_tested_variants) {
-  using Map = typename Interface::Map;
-
-  Interface empty;
-  BOOST_CHECK(!empty.is_initialized());
-
-  Complex cpx = build_complex();
-  std::vector<double> filtration = {0, 7, 2, 3, 4, 1, 5, 11, 6, 10, 8, 9, 12, 13};
-  Map permutation = {0, 5, 2, 3, 4, 6, 8, 1, 10, 11, 9, 7, 12, 13};
-
-  empty.initialize(cpx, filtration);
-  BOOST_CHECK(empty.is_initialized());
-  BOOST_CHECK(empty.get_current_order() == permutation);
-
-  Interface inter(cpx, filtration);
-  BOOST_CHECK(inter.is_initialized());
-  BOOST_CHECK(inter.get_current_order() == permutation);
-
-  Interface copy(inter);
-  BOOST_CHECK(copy.is_initialized());
-  BOOST_CHECK(copy.get_current_order() == permutation);
-
-  Interface move(std::move(inter));
-  BOOST_CHECK(move.is_initialized());
-  BOOST_CHECK(!inter.is_initialized());
-  BOOST_CHECK(move.get_current_order() == permutation);
+Topology_fixture build_topology() {
+  return {{{}, {0, 5}, {}, {}, {}, {}, {0, 4}, {5, 3}, {5, 4}, {2, 3}, {2, 4}, {3, 4}, {1, 6, 8}, {9, 10, 11}},
+          {0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2}};
 }
 
-template <class Barcode, class Bar>
-void test_barcode_equality(const Barcode& barcode1, const std::vector<Bar>& barcode2) {
-  std::vector<Bar> sorted;
-  for (const Bar& b : barcode1) sorted.push_back(b);
-  BOOST_CHECK_EQUAL(sorted.size(), barcode2.size());
-  std::sort(sorted.begin(), sorted.end(), [](const Bar& b1, const Bar& b2) { return b1.birth < b2.birth; });
-  for (unsigned int i = 0; i < barcode2.size(); ++i) {
-    const auto& b1 = sorted[i];
-    const auto& b2 = barcode2[i];
-    BOOST_CHECK_EQUAL(b1.dim, b2.dim);
-    BOOST_CHECK_EQUAL(b1.birth, b2.birth);
-    BOOST_CHECK_EQUAL(b1.death, b2.death);
+std::vector<Cell_id> sorted_cycle(std::vector<Cell_id> cycle) {
+  std::sort(cycle.begin(), cycle.end());
+  return cycle;
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(all_bundled_algorithms_and_initialized_clones) {
+  auto topology = build_topology();
+  const Cell_id missing = std::numeric_limits<Cell_id>::max();
+  const std::vector<double> values{0, 7, 2, 3, 4, 1, 5, 11, 6, 10, 8, 9, 12, 13};
+  const std::vector<Cell_id> permutation{0, 5, 2, 3, 4, 6, 8, 1, 10, 11, 9, 7, 12, 13};
+  std::vector<Pair_key> expected{{0, missing, true, 0}, {1, 12, false, 1}, {2, 10, false, 0},     {3, 11, false, 0},
+                                 {4, 6, false, 0},      {5, 8, false, 0},  {7, missing, true, 1}, {9, 13, false, 1}};
+  std::sort(expected.begin(), expected.end());
+  for (const auto& options : variants()) {
+    auto backend = make_persistence_backend(options);
+    BOOST_CHECK(!backend->initialized());
+    BOOST_CHECK(!backend->clone()->initialized());
+    BOOST_CHECK_THROW(backend->update(values, false), std::logic_error);
+    backend->initialize(topology.view(), values, false);
+    BOOST_CHECK(backend->initialized());
+    BOOST_CHECK(backend->current_order() == permutation);
+    BOOST_CHECK(pair_keys(backend->pairs()) == expected);
+    auto clone = backend->clone();
+    BOOST_CHECK(clone->initialized());
+    BOOST_CHECK(clone->current_order() == permutation);
+    BOOST_CHECK(pair_keys(clone->pairs()) == expected);
+    BOOST_CHECK_EQUAL(backend->has_representatives(),
+                      options.kind == Backend_kind::Matrix && options.matrix != Matrix_form::R);
+    if (!backend->has_representatives()) {
+      BOOST_CHECK_THROW(backend->representative_cycle(0, true), std::logic_error);
+      BOOST_CHECK_THROW(backend->representative_cycles(true), std::logic_error);
+      continue;
+    }
+    BOOST_CHECK_THROW(backend->representative_cycle(0, false), std::logic_error);
+    const std::vector<std::vector<Cell_id>> expected_cycles{{0},    {0, 5},    {0, 2},      {0, 3},
+                                                            {0, 4}, {1, 6, 8}, {9, 10, 11}, {7, 8, 11}};
+    const auto cycles = backend->representative_cycles(true);
+    BOOST_REQUIRE_EQUAL(cycles.size(), expected_cycles.size());
+    for (std::size_t slot = 0; slot < cycles.size(); ++slot) {
+      BOOST_CHECK(sorted_cycle(cycles[slot]) == expected_cycles[slot]);
+      BOOST_CHECK(sorted_cycle(backend->representative_cycle(slot, false)) == expected_cycles[slot]);
+    }
+    auto cached_clone = backend->clone();
+    BOOST_CHECK(cached_clone->representative_cycles(false) == cycles);
+    backend->update(values, false);
+    BOOST_CHECK_THROW(backend->representative_cycle(0, false), std::logic_error);
+    BOOST_CHECK(cached_clone->representative_cycles(false) == cycles);
   }
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(interface_barcode, Interface, list_of_tested_variants) {
-  using Bar = typename Interface::Bar;
-
-  Complex cpx = build_complex();
-  std::vector<double> filtration = {0, 7, 2, 3, 4, 1, 5, 11, 6, 10, 8, 9, 12, 13};
-  std::vector<Bar> realBarcode;
-
-  realBarcode = {Bar(0, Bar::inf, 0),
-                 Bar(1, 12, 1),
-                 Bar(2, 10, 0),
-                 Bar(3, 11, 0),
-                 Bar(4, 6, 0),
-                 Bar(5, 8, 0),
-                 Bar(7, Bar::inf, 1),
-                 Bar(9, 13, 1)};
-
-  Interface inter(cpx, filtration);
-  auto barcode = inter.get_barcode();
-
-  test_barcode_equality(barcode, realBarcode);
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(interface_vine, Interface, list_of_tested_variants) {
-  using Bar = typename Interface::Bar;
-
-  if constexpr (Interface::is_vine) {
-    Complex cpx = build_complex_vine();
-    std::vector<double> filtration = {0, 1, 2, 3, 4, 5, 6, 7, 8};
-    std::vector<Bar> realBarcode = {Bar(0, Bar::inf, 0), Bar(1, 3, 0), Bar(2, 4, 0), Bar(5, 6, 1), Bar(7, 8, 0)};
-
-    Interface inter(cpx, filtration);
-    auto barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
-
-    filtration = {0, 1, 2, 4, 5, 6, 8, 3, 7};
-    inter.update(filtration);
-    barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
-
-    filtration = {1, 0, 2, 4, 5, 6, 8, 3, 7};
-    realBarcode[0].birth = 1;
-    realBarcode[1].birth = 0;
-    std::swap(realBarcode[0], realBarcode[1]);  // reorder by birth
-    inter.update(filtration);
-    barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
-
-    filtration = {1, 0, 2, 5, 4, 6, 8, 3, 7};
-    inter.update(filtration);
-    barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
-
-    filtration = {1, 0, 2, 6, 4, 5, 8, 3, 7};
-    realBarcode[0].death = 5;
-    realBarcode[3].birth = 3;
-    inter.update(filtration);
-    barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
-
-    filtration = {1, 0, 2, 7, 4, 5, 8, 3, 6};
-    inter.update(filtration);
-    barcode = inter.get_barcode();
-    test_barcode_equality(barcode, realBarcode);
+BOOST_AUTO_TEST_CASE(vineyard_slots_strict_ties_and_divergent_clones) {
+  Topology_fixture topology{{{}, {}}, {0, 0}};
+  const std::vector<double> initial{0, 1}, crossing{1, 0}, tied{0, 0};
+  for (auto options : variants()) {
+    if (!options.vineyard) continue;
+    auto backend = make_persistence_backend(options);
+    backend->initialize(topology.view(), initial, false);
+    const auto before = backend->pairs();
+    auto clone = backend->clone();
+    backend->update(crossing, false);
+    const auto after = backend->pairs();
+    BOOST_REQUIRE_EQUAL(after.size(), 2);
+    BOOST_CHECK_EQUAL(after[0].bar_id, before[0].bar_id);
+    BOOST_CHECK_EQUAL(after[1].bar_id, before[1].bar_id);
+    BOOST_CHECK(backend->current_order() == std::vector<Cell_id>({1, 0}));
+    backend->update(tied, false);
+    BOOST_CHECK(backend->current_order() == std::vector<Cell_id>({1, 0}));
+    BOOST_CHECK(clone->current_order() == std::vector<Cell_id>({0, 1}));
+    BOOST_CHECK(pair_keys(clone->pairs()) == pair_keys(before));
+    const auto cycles = backend->representative_cycles(true);
+    BOOST_CHECK(backend->representative_cycles(false) == cycles);
+    auto cached = backend->clone();
+    BOOST_CHECK(cached->representative_cycles(false) == cycles);
   }
 }
 
-BOOST_AUTO_TEST_CASE_TEMPLATE(interface_rep_cycles, Interface, list_of_tested_variants) {
-  if constexpr (Interface::has_rep_cycles) {
-    using Cy = typename Interface::Cycle;
+BOOST_AUTO_TEST_CASE(prepared_orders_sparse_degrees_and_lifecycle_admission) {
+  Topology_fixture topology{{{}, {}, {0, 1}, {}}, {1000000000, 1000000000, 1000000001, 2000000000}};
+  const std::vector<Cell_id> order{0, 1, 2, 3}, groups{0, 0, 1, 2};
+  const std::vector<Pair_key> expected{{0, std::numeric_limits<Cell_id>::max(), true, 1000000000},
+                                       {1, 2, false, 1000000000},
+                                       {3, std::numeric_limits<Cell_id>::max(), true, 2000000000}};
+  for (const auto& options : variants()) {
+    auto backend = make_persistence_backend(options);
+    backend->reduce(topology.view(), {order, groups});
+    BOOST_CHECK(pair_keys(backend->pairs()) == expected);
+    if (backend->has_representatives()) {
+      BOOST_CHECK_EQUAL(backend->representative_cycles(true, 2000000000).size(), 1);
+      BOOST_CHECK_EQUAL(backend->representative_cycles(true, 123456789).size(), 0);
+    }
+    const std::vector<Cell_id> duplicate{0, 0, 2, 3}, backwards_groups{0, 1, 0, 2};
+    const std::vector<Cell_id> boundary_after{2, 0, 1, 3}, bad_tie{1, 0, 2, 3};
+    BOOST_CHECK_THROW(backend->reduce(topology.view(), {duplicate, groups}), std::invalid_argument);
+    BOOST_CHECK_THROW(backend->reduce(topology.view(), {order, backwards_groups}), std::invalid_argument);
+    BOOST_CHECK_THROW(backend->reduce(topology.view(), {boundary_after, groups}), std::invalid_argument);
+    BOOST_CHECK_THROW(backend->reduce(topology.view(), {bad_tie, groups}), std::invalid_argument);
+    // Rejected scratch validation must not invalidate retained pair/cycle slots.
+    BOOST_CHECK(pair_keys(backend->pairs()) == expected);
+    const std::vector<Cell_id> subset{0, 1, 2}, subset_groups{0, 0, 1};
+    if (options.vineyard) {
+      BOOST_CHECK_THROW(backend->reduce(topology.view(), {subset, subset_groups}), std::invalid_argument);
+      auto fresh = make_persistence_backend(options);
+      fresh->reduce(topology.view(), {subset, subset_groups});
+      BOOST_CHECK_EQUAL(fresh->pairs().size(), 2);
+    } else {
+      backend->reduce(topology.view(), {subset, subset_groups});
+      BOOST_CHECK_EQUAL(backend->pairs().size(), 2);
+    }
+  }
+}
 
-    Complex cpx = build_complex();
-    std::vector<double> filtration = {0, 7, 2, 3, 4, 1, 5, 11, 6, 10, 8, 9, 12, 13};
+BOOST_AUTO_TEST_CASE(cohomology_copy_move_and_cross_snapshot_assignments) {
+  Topology_fixture first{{{}, {}, {0, 1}}, {0, 0, 1}}, second{{{}}, {1000000000}};
+  const std::vector<double> initial{0, 1, 2}, crossing{1, 0, 2}, single{0};
+  Persistence_interface_cohomology fresh, fresh_copy(fresh), fresh_move(std::move(fresh_copy));
+  BOOST_CHECK(!fresh_move.initialized());
+  Persistence_interface_cohomology source;
+  source.initialize(first.view(), initial, false);
+  const auto expected = pair_keys(source.pairs());
+  Persistence_interface_cohomology copy(source), moved(std::move(copy));
+  BOOST_CHECK(!copy.initialized());
+  BOOST_CHECK(pair_keys(moved.pairs()) == expected);
+  Persistence_interface_cohomology assigned;
+  assigned.initialize(second.view(), single, false);
+  assigned = source;
+  assigned = assigned;
+  assigned.update(crossing, false);
+  BOOST_CHECK(pair_keys(source.pairs()) == expected);
+  source = std::move(source);
+  BOOST_CHECK(pair_keys(source.pairs()) == expected);
+  source = std::move(assigned);
+  BOOST_CHECK(!assigned.initialized());
+  source.update(initial, false);
+  BOOST_CHECK(pair_keys(source.pairs()) == expected);
+  moved.initialize(second.view(), single, false);
+  source = moved;
+  moved = Persistence_interface_cohomology{};
+  source.update(single, false);
+  BOOST_REQUIRE_EQUAL(source.pairs().size(), 1);
+  BOOST_CHECK_EQUAL(source.pairs()[0].dimension, 1000000000);
+}
 
-    Interface inter(cpx, filtration);
-    const auto& cycles = inter.get_all_representative_cycles(true);
-    BOOST_CHECK_EQUAL(cycles.size(), 8);
+BOOST_AUTO_TEST_CASE(empty_infinities_and_explicit_capability_errors) {
+  Topology_fixture empty{{}, {}}, vertex{{{}}, {0}};
+  const std::vector<double> no_values{}, infinite{std::numeric_limits<double>::infinity()};
+  for (const auto& options : variants()) {
+    auto backend = make_persistence_backend(options);
+    backend->initialize(empty.view(), no_values, true);
+    BOOST_CHECK(backend->initialized());
+    BOOST_CHECK(backend->pairs().empty());
+    BOOST_CHECK(backend->clone()->initialized());
+    backend->initialize(vertex.view(), infinite, true);
+    // Scalar vineyard retains the historical ignoreInf-is-ignored contract.
+    BOOST_CHECK_EQUAL(backend->pairs().size(), options.vineyard ? 1 : 0);
+    const std::vector<double> nan{std::numeric_limits<double>::quiet_NaN()};
+    BOOST_CHECK_THROW(backend->update(nan, false), std::invalid_argument);
+    BOOST_CHECK_THROW(backend->update(no_values, false), std::invalid_argument);
+  }
+  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Graph}), std::invalid_argument);
+  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true}),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, true}),
+                    std::invalid_argument);
+}
 
-    BOOST_CHECK((cycles[0] == Cy{0}));
-    BOOST_CHECK((cycles[1] == Cy{0, 5}));
-    BOOST_CHECK((cycles[2] == Cy{0, 2}));
-    BOOST_CHECK((cycles[3] == Cy{0, 3}));
-    BOOST_CHECK((cycles[4] == Cy{0, 4}));
-    BOOST_CHECK((cycles[5] == Cy{6, 8, 1}));
-    BOOST_CHECK((cycles[6] == Cy{10, 11, 9}));
-    BOOST_CHECK((cycles[7] == Cy{8, 11, 7}));
+BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transition) {
+  Topology_fixture topology{{{}, {}, {}, {}, {0, 2}}, {0, 0, 0, 0, 1}};
+  const double infinity = std::numeric_limits<double>::infinity();
+  const std::vector<double> initial{-infinity, infinity, 0, 1, 2};
+  const std::vector<double> crossing{-infinity, infinity, 1, 0, 2};
+  const std::vector<double> tied{-infinity, infinity, 0, 0, 2};
+  const std::vector<double> changed{-infinity, 0, 0, 0, 2};
+  const std::vector<Cell_id> active{0, 2, 3, 4}, groups{0, 1, 2, 3};
+  for (const auto& options : variants()) {
+    auto backend = make_persistence_backend(options);
+    backend->reduce_values(topology.view(), initial);
+    BOOST_CHECK(backend->current_order() == active);
+    const auto before = backend->pairs();
+    for (const auto& pair : before) {
+      BOOST_CHECK_NE(pair.birth, 1);
+      if (!pair.essential) BOOST_CHECK_NE(pair.death, 1);
+    }
+    auto clone = backend->clone();
+    backend->reduce_values(topology.view(), crossing);
+    BOOST_CHECK(backend->current_order() == std::vector<Cell_id>({0, 3, 2, 4}));
+    backend->reduce_values(topology.view(), tied);
+    BOOST_CHECK(backend->current_order() == (options.vineyard ? std::vector<Cell_id>({0, 3, 2, 4}) : active));
+    BOOST_CHECK(clone->current_order() == active);
+    BOOST_CHECK(pair_keys(clone->pairs()) == pair_keys(before));
+    clone->reduce_values(topology.view(), initial);
+    if (options.vineyard) {
+      auto prepared = make_persistence_backend(options);
+      prepared->reduce(topology.view(), {active, groups});
+      prepared->reduce_values(topology.view(), crossing);
+      prepared->reduce_values(topology.view(), tied);
+      BOOST_CHECK(prepared->current_order() == std::vector<Cell_id>({0, 3, 2, 4}));
+      const auto retained = prepared->pairs();
+      BOOST_CHECK_THROW(prepared->reduce_values(topology.view(), changed), std::invalid_argument);
+      BOOST_CHECK(pair_keys(prepared->pairs()) == pair_keys(retained));
+      auto fresh = make_persistence_backend(options);
+      fresh->reduce_values(topology.view(), changed);
+      BOOST_CHECK_EQUAL(fresh->current_order().size(), topology.dimensions.size());
+    } else {
+      backend->reduce_values(topology.view(), changed);
+      BOOST_CHECK_EQUAL(backend->current_order().size(), topology.dimensions.size());
+    }
+  }
+}
 
-    BOOST_CHECK((inter.get_representative_cycle(0, false) == Cy{0}));
-    BOOST_CHECK((inter.get_representative_cycle(1, false) == Cy{0, 5}));
-    BOOST_CHECK((inter.get_representative_cycle(2, false) == Cy{0, 2}));
-    BOOST_CHECK((inter.get_representative_cycle(3, false) == Cy{0, 3}));
-    BOOST_CHECK((inter.get_representative_cycle(4, false) == Cy{0, 4}));
-    BOOST_CHECK((inter.get_representative_cycle(5, false) == Cy{6, 8, 1}));
-    BOOST_CHECK((inter.get_representative_cycle(6, false) == Cy{10, 11, 9}));
-    BOOST_CHECK((inter.get_representative_cycle(7, false) == Cy{8, 11, 7}));
+BOOST_AUTO_TEST_CASE(nonzero_adjacent_differential_composition_is_rejected) {
+  Topology_fixture invalid{{{}, {}, {0, 1}, {2}}, {0, 0, 1, 2}};
+  const std::vector<double> arrivals{0, 0, 1, 2};
+  const std::vector<Cell_id> order{0, 1, 2, 3};
+  const std::vector<Slice_rank> groups{0, 0, 1, 2};
+  for (const auto& options : variants()) {
+    auto initialized = make_persistence_backend(options);
+    BOOST_CHECK_THROW(initialized->initialize(invalid.view(), arrivals, false), std::invalid_argument);
+    auto scalar = make_persistence_backend(options);
+    BOOST_CHECK_THROW(scalar->reduce_values(invalid.view(), arrivals), std::invalid_argument);
+    auto prepared = make_persistence_backend(options);
+    BOOST_CHECK_THROW(prepared->reduce(invalid.view(), {order, groups}), std::invalid_argument);
+  }
+}
+
+BOOST_AUTO_TEST_CASE(present_mask_excludes_empty_lifetimes_without_conflating_infinity) {
+  Topology_fixture vertices{{{}, {}, {}, {}}, {0, 0, 0, 0}};
+  const double infinity = std::numeric_limits<double>::infinity();
+  const std::vector<double> initial{infinity, 0, 1, infinity};
+  const std::vector<double> crossing{infinity, 1, 0, infinity}, tied{infinity, 0, 0, infinity};
+  const std::vector<std::uint8_t> present{0, 1, 1, 1}, bad_width{1, 1}, bad_value{0, 1, 2, 1};
+  Topology_fixture edge{{{}, {}, {0, 1}}, {0, 0, 1}};
+  const std::vector<double> edge_values{0, 0, 1};
+  const std::vector<std::uint8_t> missing_face{0, 1, 1}, absent_edge{0, 1, 0};
+  for (const auto& options : variants()) {
+    auto backend = make_persistence_backend(options);
+    backend->initialize(vertices.view(), initial, false, present);
+    BOOST_CHECK(backend->current_order() == std::vector<Cell_id>({1, 2, 3}));
+    BOOST_CHECK_EQUAL(backend->pairs().size(), 3);
+    auto clone = backend->clone();
+    backend->update(crossing, false, present);
+    backend->update(tied, false, present);
+    BOOST_CHECK(backend->current_order() ==
+                (options.vineyard ? std::vector<Cell_id>({2, 1, 3}) : std::vector<Cell_id>({1, 2, 3})));
+    BOOST_CHECK(clone->current_order() == std::vector<Cell_id>({1, 2, 3}));
+    const auto retained = pair_keys(backend->pairs());
+    BOOST_CHECK_THROW(backend->update(tied, false, bad_width), std::invalid_argument);
+    BOOST_CHECK_THROW(backend->update(tied, false, bad_value), std::invalid_argument);
+    BOOST_CHECK(pair_keys(backend->pairs()) == retained);
+    backend->update(tied, true, present);
+    BOOST_CHECK_EQUAL(backend->pairs().size(), options.vineyard ? 3 : 2);
+    backend->initialize(vertices.view(), initial, false);
+    BOOST_CHECK_EQUAL(backend->pairs().size(), 4);
+    auto closure = make_persistence_backend(options);
+    BOOST_CHECK_THROW(closure->initialize(edge.view(), edge_values, false, missing_face), std::invalid_argument);
+    closure->initialize(edge.view(), edge_values, false, absent_edge);
+    BOOST_CHECK(closure->current_order() == std::vector<Cell_id>({1}));
   }
 }

@@ -8,12 +8,10 @@
  *      - YYYY/MM Author: Description of the modification
  */
 
-#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <limits>
 #include <initializer_list>
-#include <numeric>
-#include <type_traits>
-#include <vector>
 
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE "multi_persistence"
@@ -21,14 +19,13 @@
 #include <boost/mpl/list.hpp>
 
 #include <gudhi/Simplex_tree.h>
+#include "runtime_test_fixtures.h"
 #include <gudhi/Multi_parameter_filtered_complex.h>
-#include <gudhi/Projective_cover_kernel.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_filtration/Nested_array_filtration.h>
 #include <gudhi/Multi_parameter_filtration_value.h>
 #include <gudhi/slicer_helpers.h>
 #include <gudhi/Slicer.h>
-#include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
 #include <gudhi/multi_simplex_tree_helpers.h>
 
 using Gudhi::multi_filtration::Flat_array_filtration;
@@ -41,8 +38,6 @@ using Gudhi::multi_persistence::build_slicer_from_bitmap;
 using Gudhi::multi_persistence::build_slicer_from_scc_file;
 using Gudhi::multi_persistence::build_slicer_from_simplex_tree;
 using Gudhi::multi_persistence::Multi_parameter_filtered_complex;
-using Gudhi::multi_persistence::Persistence_interface_cohomology;
-using Gudhi::multi_persistence::Projective_cover_kernel;
 using Gudhi::multi_persistence::Simplex_tree_options_multidimensional_filtration;
 using Gudhi::multi_persistence::Slicer;
 using Gudhi::multi_persistence::write_complex_to_scc_file;
@@ -54,11 +49,11 @@ using I = std::uint32_t;
 using D = int;
 
 template <class Fil>
-Multi_parameter_filtered_complex<Fil, I, D> build_input_complex() {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+Multi_parameter_filtered_complex build_input_complex() {
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
 
   BC bc = {{}, {}, {}, {}, {}, {0, 4}, {1, 4}, {0, 1}, {2, 4}, {3, 4}, {2, 3}, {1, 3}, {5, 6, 7}, {8, 9, 10}};
@@ -80,16 +75,15 @@ Multi_parameter_filtered_complex<Fil, I, D> build_input_complex() {
            ini{0.639283, 0.226328},
            ini{0.82801, 0.226328}};
 
-  return Complex(bc, dc, fc);
+  return runtime_test::complex<Fil>(bc, dc, fc);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
-  using Slicer = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
 
   const std::string& filePath = "scc_test.txt";
   int degree = 1;
@@ -103,11 +97,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   auto out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
   write_slicer_to_scc_file(filePath, Slicer(in_cpx), degree, rivetCompatible, ignoreLastGenerators, false, reverse);
-  Slicer out_slicer = build_slicer_from_scc_file<Slicer>(filePath, rivetCompatible, reverse, dimShift);
+  Slicer out_slicer = build_slicer_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(out_slicer.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(out_slicer.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(out_slicer.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(out_slicer) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(out_slicer) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(out_slicer) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(out_slicer.get_max_dimension(), out_cpx.get_max_dimension());
 
   // columns within a same dimension are reversed in order when reverse == false
@@ -128,9 +122,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
            ini{0.82801, 0.226328},
            ini{0.639283, 0.226328}};
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   rivetCompatible = true;
@@ -138,9 +132,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   rivetCompatible = false;
@@ -149,9 +143,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(in_cpx.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(in_cpx.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(in_cpx.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(in_cpx) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(in_cpx) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(in_cpx) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   ignoreLastGenerators = true;
@@ -172,9 +166,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(2, out_cpx.get_max_dimension());
 
   reverse = true;
@@ -197,9 +191,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(1, out_cpx.get_max_dimension());
 
   ignoreLastGenerators = false;
@@ -227,9 +221,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   reverse = true;
@@ -237,19 +231,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io, Fil, list_of_tested_variants) 
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(in_cpx.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(in_cpx.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(in_cpx.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(in_cpx) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(in_cpx) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(in_cpx) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
-  using Slicer = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
 
   const std::string& filePath = "scc_test.txt";
   int degree = 1;
@@ -258,16 +251,16 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   bool reverse = false;
   int dimShift = 0;
 
-  Complex in_cpx({{}, {}, {}}, {0, 0, 0}, {ini{0, 0}, ini{1, 1}, ini{2, 2}});
+  Complex in_cpx = runtime_test::complex<Fil>({{}, {}, {}}, {0, 0, 0}, {ini{0, 0}, ini{1, 1}, ini{2, 2}});
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   auto out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
   write_slicer_to_scc_file(filePath, Slicer(in_cpx), degree, rivetCompatible, ignoreLastGenerators, false, reverse);
-  Slicer out_slicer = build_slicer_from_scc_file<Slicer>(filePath, rivetCompatible, reverse, dimShift);
+  Slicer out_slicer = build_slicer_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(out_slicer.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(out_slicer.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(out_slicer.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(out_slicer) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(out_slicer) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(out_slicer) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(out_slicer.get_max_dimension(), out_cpx.get_max_dimension());
 
   // columns within a same dimension are reversed in order when reverse == false
@@ -275,9 +268,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   DC dc = {0, 0, 0};
   FC fc = {ini{2, 2}, ini{1, 1}, ini{0, 0}};
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   rivetCompatible = true;
@@ -285,9 +278,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   rivetCompatible = false;
@@ -296,9 +289,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(in_cpx.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(in_cpx.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(in_cpx.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(in_cpx) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(in_cpx) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(in_cpx) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   ignoreLastGenerators = true;
@@ -311,9 +304,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(-1, out_cpx.get_max_dimension());
 
   reverse = true;
@@ -321,9 +314,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(-1, out_cpx.get_max_dimension());
 
   ignoreLastGenerators = false;
@@ -338,9 +331,9 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(bc == out_cpx.get_boundaries());
-  BOOST_CHECK(dc == out_cpx.get_dimensions());
-  BOOST_CHECK(fc == out_cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 
   reverse = true;
@@ -348,19 +341,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   write_complex_to_scc_file(filePath, in_cpx, degree, rivetCompatible, ignoreLastGenerators, false, reverse);
   out_cpx = build_complex_from_scc_file<Fil>(filePath, rivetCompatible, reverse, dimShift);
 
-  BOOST_CHECK(in_cpx.get_boundaries() == out_cpx.get_boundaries());
-  BOOST_CHECK(in_cpx.get_dimensions() == out_cpx.get_dimensions());
-  BOOST_CHECK(in_cpx.get_filtration_values() == out_cpx.get_filtration_values());
+  BOOST_CHECK(runtime_test::boundaries(in_cpx) == runtime_test::boundaries(out_cpx));
+  BOOST_CHECK(runtime_test::dimensions(in_cpx) == runtime_test::dimensions(out_cpx));
+  BOOST_CHECK(runtime_test::values<Fil>(in_cpx) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_bitmap_io, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
-  using Slicer = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
 
   std::vector<Fil> vertexValues = {ini{0.636869, 0.0729406},
                                    ini{1.27032, 0.0729406},
@@ -424,30 +416,28 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_bitmap_io, Fil, list_of_tested_variants) {
            ini{0.29683, 0.226328},    // 7 8
            ini{1.27611, 0.2130470},  ini{1.27032, 0.2130470}, ini{1.27611, 0.2130471}, ini{0.29683, 0.226328}};
 
-  BOOST_CHECK(bc == cpx.get_boundaries());
-  BOOST_CHECK(dc == cpx.get_dimensions());
-  BOOST_CHECK(fc == cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(cpx));
   BOOST_CHECK_EQUAL(2, cpx.get_max_dimension());
 
-  auto slicer = build_slicer_from_bitmap<Slicer>(vertexValues, shape);
+  auto slicer = build_slicer_from_bitmap(vertexValues, shape);
 
-  BOOST_CHECK(bc == slicer.get_boundaries());
-  BOOST_CHECK(dc == slicer.get_dimensions());
-  BOOST_CHECK(fc == slicer.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(slicer));
+  BOOST_CHECK(dc == runtime_test::dimensions(slicer));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(slicer));
   BOOST_CHECK_EQUAL(2, slicer.get_max_dimension());
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_simplex_tree_io, Fil, list_of_tested_variants) {
   using ST = Gudhi::Simplex_tree<Simplex_tree_options_multidimensional_filtration<Fil>>;
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
-  using Slicer1 = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
   // Will always be different from ST::Filtration_value
   using Fil2 = Multi_parameter_filtration_value<Flat_array_filtration<int>>;
-  using Slicer2 = Slicer<Fil2, Persistence_interface_cohomology<Fil2>>;
 
   ST simplexTree;
 
@@ -472,140 +462,53 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_simplex_tree_io, Fil, list_of_tested_varian
            ini{0, 2}, ini{0, 2}, ini{0, 4}, ini{0, 1}, ini{0, 5}, ini{0, 5}, ini{0, 5}, ini{0, 4},
            ini{0, 4}, ini{0, 4}, ini{0, 2}, ini{0, 5}, ini{0, 5}, ini{0, 5}, ini{0, 4}, ini{0, 5}};
 
-  BOOST_CHECK(bc == cpx.get_boundaries());
-  BOOST_CHECK(dc == cpx.get_dimensions());
-  BOOST_CHECK(fc == cpx.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(cpx));
+  BOOST_CHECK(dc == runtime_test::dimensions(cpx));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(cpx));
   BOOST_CHECK_EQUAL(3, cpx.get_max_dimension());
 
-  auto slicer = build_slicer_from_simplex_tree<Slicer1>(simplexTree);
+  auto slicer = build_slicer_from_simplex_tree<Fil>(simplexTree);
 
-  BOOST_CHECK(bc == slicer.get_boundaries());
-  BOOST_CHECK(dc == slicer.get_dimensions());
-  BOOST_CHECK(fc == slicer.get_filtration_values());
+  BOOST_CHECK(bc == runtime_test::boundaries(slicer));
+  BOOST_CHECK(dc == runtime_test::dimensions(slicer));
+  BOOST_CHECK(fc == runtime_test::values<Fil>(slicer));
   BOOST_CHECK_EQUAL(3, slicer.get_max_dimension());
 
-  auto slicer2 = build_slicer_from_simplex_tree<Slicer2>(simplexTree);
+  auto slicer2 = build_slicer_from_simplex_tree<Fil2>(simplexTree);
 
-  BOOST_CHECK(bc == slicer2.get_boundaries());
-  BOOST_CHECK(dc == slicer2.get_dimensions());
-  BOOST_CHECK_EQUAL(slicer.get_filtration_values().size(), slicer2.get_filtration_values().size());
+  BOOST_CHECK(bc == runtime_test::boundaries(slicer2));
+  BOOST_CHECK(dc == runtime_test::dimensions(slicer2));
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(slicer).size(), runtime_test::values<Fil>(slicer2).size());
   BOOST_CHECK_EQUAL(3, slicer2.get_max_dimension());
 }
 
-template <class Slicer_t>
-Slicer_t build_unordered_slicer() {
-  using Fil = typename Slicer_t::Filtration_value;
-  using Complex = typename Slicer_t::Complex;
-  using ini = std::initializer_list<typename Fil::value_type>;
+BOOST_AUTO_TEST_CASE(indexed_maximum_code_remains_finite_at_numeric_interchange) {
+  using namespace Gudhi::multi_persistence;
+  using Wide = Multi_parameter_filtration_value<Flat_array_filtration<std::int64_t>, false, false>;
+  using Narrow = Multi_parameter_filtration_value<Flat_array_filtration<std::int32_t>, false, false>;
+  using Float = Multi_parameter_filtration_value<Flat_array_filtration<float>, false, false>;
+  const std::array<Chain_offset, 4> offsets{0, 0, 0, 0};
+  const std::array<Chain_dimension, 3> dimensions{0, 0, 0};
+  const std::array<Grade_index, 3> codes{std::numeric_limits<Grade_index>::max(), -1, -2};
+  const std::array<Chain_offset, 1> axes{Chain_offset{1} << 31};
+  const Multi_parameter_filtered_complex source(offsets, {}, dimensions, codes, 3, axes);
+  const auto values = physical_filtration_values<Wide>(source);
+  BOOST_CHECK_EQUAL(values[0](0, 0), std::numeric_limits<Grade_index>::max());
+  BOOST_CHECK(values[0](0, 0) != Wide::T_inf);
+  BOOST_CHECK_EQUAL(values[1](0, 0), Wide::T_m_inf);
+  BOOST_CHECK_EQUAL(values[2](0, 0), Wide::T_inf);
+  BOOST_CHECK_THROW(physical_filtration_values<Narrow>(source), std::overflow_error);
+  BOOST_CHECK_THROW(physical_filtration_values<Float>(source), std::overflow_error);
 
-  typename Complex::Boundary_container bc = {{2, 6}, {}, {1, 3}, {}, {}, {0}, {1, 4}};
-  typename Complex::Dimension_container dc = {2, 0, 1, 0, 0, 3, 1};
-  typename Complex::Filtration_value_container fc = {ini{3, 4, 5}, ini{0, 1, 2}, ini{0, 2, 2}, ini{0, 2, 1},
-                                                     ini{1, 2, 3}, ini{6, 4, 5}, ini{1, 3, 3}};
-  return Slicer_t(Complex(bc, dc, fc));
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_build_permuted_slicer, Fil, list_of_tested_variants) {
-  using Slicer_t = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
-  using Complex = typename Slicer_t::Complex;
-  using ini = std::initializer_list<typename Fil::value_type>;
-
-  Slicer_t slicer = build_unordered_slicer<Slicer_t>();
-  BOOST_CHECK(!slicer.get_filtered_complex().is_ordered_by_dimension());
-
-  typename Complex::Boundary_container bc = {{}, {}, {}, {0, 1}, {1, 2}, {3, 4}, {5}};
-  typename Complex::Dimension_container dc = {0, 0, 0, 1, 1, 2, 3};
-  typename Complex::Filtration_value_container fc = {ini{0, 2, 1}, ini{0, 1, 2}, ini{1, 2, 3}, ini{0, 2, 2},
-                                                     ini{1, 3, 3}, ini{3, 4, 5}, ini{6, 4, 5}};
-
-  // permutation computed from the dimension and the filtration values
-  auto [sorted, perm] = build_permuted_slicer(slicer);
-  BOOST_CHECK_EQUAL(perm.size(), slicer.get_number_of_cycle_generators());
-  BOOST_CHECK(sorted.get_filtered_complex().is_ordered_by_dimension());
-  BOOST_CHECK(sorted.get_filtered_complex().get_boundaries() == bc);
-  BOOST_CHECK(sorted.get_filtered_complex().get_dimensions() == dc);
-  BOOST_CHECK(sorted.get_filtered_complex().get_filtration_values() == fc);
-  BOOST_CHECK(sorted.get_number_of_parameters() == slicer.get_number_of_parameters());
-
-  // the permutation is a permutation of all the indices
-  std::vector<typename Slicer_t::Index> sortedPerm = perm;
-  std::sort(sortedPerm.begin(), sortedPerm.end());
-  std::vector<typename Slicer_t::Index> identity(perm.size());
-  std::iota(identity.begin(), identity.end(), 0);
-  BOOST_CHECK(sortedPerm == identity);
-
-  // the original slicer is not modified
-  BOOST_CHECK(!slicer.get_filtered_complex().is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(slicer.get_number_of_cycle_generators(), 7);
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_build_permuted_slicer_with_given_permutation, Fil, list_of_tested_variants) {
-  using Slicer_t = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
-  using Complex = typename Slicer_t::Complex;
-  using ini = std::initializer_list<typename Fil::value_type>;
-
-  Slicer_t slicer = build_unordered_slicer<Slicer_t>();
-  auto [unused, perm] = build_permuted_slicer(slicer);
-
-  typename Complex::Boundary_container bc = {{}, {}, {}, {0, 1}, {1, 2}, {3, 4}, {5}};
-  typename Complex::Dimension_container dc = {0, 0, 0, 1, 1, 2, 3};
-  typename Complex::Filtration_value_container fc = {ini{0, 2, 1}, ini{0, 1, 2}, ini{1, 2, 3}, ini{0, 2, 2},
-                                                     ini{1, 3, 3}, ini{3, 4, 5}, ini{6, 4, 5}};
-
-  Slicer_t sorted = build_permuted_slicer(slicer, perm);
-  BOOST_CHECK(sorted.get_filtered_complex().is_ordered_by_dimension());
-  BOOST_CHECK(sorted.get_filtered_complex().get_boundaries() == bc);
-  BOOST_CHECK(sorted.get_filtered_complex().get_dimensions() == dc);
-  BOOST_CHECK(sorted.get_filtered_complex().get_filtration_values() == fc);
-  BOOST_CHECK(!slicer.get_filtered_complex().is_ordered_by_dimension());  // input untouched
-
-  // id permutation
-  std::vector<typename Slicer_t::Index> id(slicer.get_number_of_cycle_generators());
-  std::iota(id.begin(), id.end(), 0);
-  Slicer_t same = build_permuted_slicer(slicer, id);
-  BOOST_CHECK(same.get_filtered_complex().get_boundaries() == slicer.get_filtered_complex().get_boundaries());
-  BOOST_CHECK(same.get_filtered_complex().get_dimensions() == slicer.get_filtered_complex().get_dimensions());
-  BOOST_CHECK(same.get_filtered_complex().get_filtration_values() ==
-              slicer.get_filtered_complex().get_filtration_values());
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_build_slicer_coarsen_on_grid, Fil, list_of_tested_variants) {
-  using Slicer_t = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
-  using ini = std::initializer_list<std::int32_t>;
-
-  auto [sorted, perm] = build_permuted_slicer(build_unordered_slicer<Slicer_t>());
-  std::vector<std::vector<typename Fil::value_type>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
-
-  auto coarse = build_slicer_coarsen_on_grid(sorted, grid);
-
-  using Coarse_fil = typename decltype(coarse)::Filtration_value;
-  static_assert(std::is_same_v<typename Coarse_fil::value_type, std::int32_t>);
-
-  using FC2 = typename decltype(coarse)::Complex::Filtration_value_container;
-  FC2 expected = {ini{0, 1, 0}, ini{0, 0, 1}, ini{1, 1, 1}, ini{0, 1, 1}, ini{1, 1, 1}, ini{2, 1, 1}, ini{3, 1, 1}};
-  BOOST_CHECK(coarse.get_filtered_complex().get_filtration_values() == expected);
-  BOOST_CHECK(coarse.get_filtered_complex().get_boundaries() == sorted.get_filtered_complex().get_boundaries());
-  BOOST_CHECK(coarse.get_filtered_complex().get_dimensions() == sorted.get_filtered_complex().get_dimensions());
-  BOOST_CHECK_EQUAL(coarse.get_number_of_parameters(), 3);
-  BOOST_CHECK_EQUAL(coarse.get_number_of_cycle_generators(), sorted.get_number_of_cycle_generators());
-}
-
-BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_build_slicer_from_projective_cover_kernel, Fil, list_of_tested_variants) {
-  using Slicer_t = Slicer<Fil, Persistence_interface_cohomology<Fil>>;
-  using Complex = typename Slicer_t::Complex;
-  using ini = std::initializer_list<typename Fil::value_type>;
-
-  // 2 vertices and an edge (cells of same dimension in co-lexicographic order)
-  Complex cpx({{}, {}, {0, 1}}, {0, 0, 1}, {ini{1, 0}, ini{0, 1}, ini{1, 1}});
-  Slicer_t slicer(cpx);
-
-  Slicer_t fromKernel = build_slicer_from_projective_cover_kernel(slicer, 0);
-  Complex expected = Projective_cover_kernel(cpx, 0).create_complex();
-
-  BOOST_CHECK(fromKernel.get_filtered_complex().get_boundaries() == expected.get_boundaries());
-  BOOST_CHECK(fromKernel.get_filtered_complex().get_dimensions() == expected.get_dimensions());
-  BOOST_CHECK(fromKernel.get_filtered_complex().get_filtration_values() == expected.get_filtration_values());
-  BOOST_CHECK_EQUAL(fromKernel.get_number_of_parameters(), slicer.get_number_of_parameters());
-  // the original slicer is not modified
-  BOOST_CHECK_EQUAL(slicer.get_number_of_cycle_generators(), 3);
+  // Query the converted physical values; indexed projection requires a real grid.
+  const std::vector<std::vector<std::int64_t>> physical_grades{{values[0](0, 0)}, {values[1](0, 0)}, {values[2](0, 0)}};
+  Slicer slicer(Multi_parameter_filtered_complex(std::vector<std::vector<Cell_id>>(3),
+                                                 std::vector<Chain_dimension>(3, 0), physical_grades));
+  slicer.push_to(Line<double>({0}, {1}));
+  slicer.initialize_persistence_computation(true);
+  const auto bars = slicer.get_flat_barcode<false, double>();
+  const std::vector<std::array<double, 2>> expected{
+      {-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()},
+      {double(std::numeric_limits<Grade_index>::max()), std::numeric_limits<double>::infinity()}};
+  BOOST_CHECK(bars == expected);
 }

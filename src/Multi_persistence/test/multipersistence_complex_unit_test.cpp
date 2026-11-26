@@ -9,7 +9,9 @@
  */
 
 #include <array>
+#include <numeric>
 #include <initializer_list>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -18,6 +20,7 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/mpl/list.hpp>
 
+#include "runtime_test_fixtures.h"
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_filtration/Nested_array_filtration.h>
@@ -31,39 +34,44 @@ using Gudhi::multi_persistence::Multi_parameter_filtered_complex;
 using I = std::uint32_t;
 using D = int;
 
-using list_of_tested_variants = boost::mpl::list<Multi_parameter_filtration_value<Flat_array_filtration<double>>,
-                                                 Multi_parameter_filtration_value<Nested_array_filtration<double>>,
-                                                 Multi_parameter_filtration_value<Flat_array_filtration<int>>,
-                                                 Multi_parameter_filtration_value<Nested_array_filtration<int>>>;
+using list_of_tested_variants =
+    boost::mpl::list<Multi_parameter_filtration_value<Flat_array_filtration<double>>,
+                     Multi_parameter_filtration_value<Nested_array_filtration<double>>,
+                     Multi_parameter_filtration_value<Flat_array_filtration<std::int32_t>>,
+                     Multi_parameter_filtration_value<Nested_array_filtration<std::int32_t>>,
+                     Multi_parameter_filtration_value<Flat_array_filtration<std::int64_t>>,
+                     Multi_parameter_filtration_value<Nested_array_filtration<std::int64_t>>,
+                     Multi_parameter_filtration_value<Flat_array_filtration<float>>,
+                     Multi_parameter_filtration_value<Nested_array_filtration<float>>>;
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using T = typename Fil::value_type;
   using ini = std::initializer_list<T>;
 
-  Multi_parameter_filtered_complex<Fil, I, D> emptyC;
+  Multi_parameter_filtered_complex emptyC;
   BOOST_CHECK_EQUAL(emptyC.get_number_of_cycle_generators(), 0);
   BOOST_CHECK_EQUAL(emptyC.num_parameters(), 0);
   BOOST_CHECK(emptyC.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(emptyC.get_filtration_values().size(), 0);
-  BOOST_CHECK_EQUAL(emptyC.get_dimensions().size(), 0);
-  BOOST_CHECK_EQUAL(emptyC.get_boundaries().size(), 0);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(emptyC).size(), 0);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(emptyC).size(), 0);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(emptyC).size(), 0);
   BOOST_CHECK_EQUAL(emptyC.get_max_dimension(), -1);
 
   BC bc = {{}, {}, {}, {0, 1}, {0, 2}, {3, 4}};
   DC dc = {0, 0, 0, 1, 1, 2};
   FC fc = {ini{0, 1, 2}, ini{0, 1, 2}, ini{0, 1, 2}, ini{3, 4, 5}, ini{3, 4, 5}, ini{6, 7, 8}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> copyC(bc, dc, fc);
+  Multi_parameter_filtered_complex copyC = runtime_test::complex<Fil>(bc, dc, fc);
   BOOST_CHECK_EQUAL(copyC.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(copyC.num_parameters(), 3);
   BOOST_CHECK(copyC.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(copyC.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(copyC.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(copyC.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(copyC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(copyC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(copyC).size(), 6);
   BOOST_CHECK_EQUAL(copyC.get_max_dimension(), 2);
   // BOOST_CHECK_EQUAL(copyC.get_dimension(0), 0);
   // BOOST_CHECK_EQUAL(copyC.get_dimension(1), 0);
@@ -76,13 +84,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_va
   dc = {0, 0, 1, 0, 1, 2};
   fc = {ini{0, 1, 2}, ini{0, 1, 2}, ini{3, 4, 5}, ini{0, 1, 2}, ini{3, 4, 5}, ini{6, 7, 8}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> moveC(std::move(bc), std::move(dc), std::move(fc));
+  Multi_parameter_filtered_complex moveC = runtime_test::complex<Fil>(bc, dc, fc);
   BOOST_CHECK_EQUAL(moveC.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(moveC.num_parameters(), 3);
   BOOST_CHECK(!moveC.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(moveC.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(moveC.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(moveC.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(moveC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(moveC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(moveC).size(), 6);
   BOOST_CHECK_EQUAL(moveC.get_max_dimension(), 2);
   // BOOST_CHECK_EQUAL(moveC.get_dimension(0), 0);
   // BOOST_CHECK_EQUAL(moveC.get_dimension(1), 0);
@@ -91,8 +99,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_va
   // BOOST_CHECK_EQUAL(moveC.get_dimension(4), 1);
   // BOOST_CHECK_EQUAL(moveC.get_dimension(5), 2);
 
-  std::array<std::vector<T>, 6> bc2 = {std::vector<T>{},     std::vector<T>{},     std::vector<T>{},
-                                       std::vector<T>{0, 1}, std::vector<T>{0, 2}, std::vector<T>{3, 4}};
+  std::array<std::vector<I>, 6> bc2 = {std::vector<I>{},     std::vector<I>{},     std::vector<I>{},
+                                       std::vector<I>{0, 1}, std::vector<I>{0, 2}, std::vector<I>{3, 4}};
   std::vector<std::vector<T>> fc20 = {{0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {3, 4, 5}, {3, 4, 5}, {6, 7, 8}};
   std::vector<std::vector<std::vector<T>>> fc21 = {{{0, 1, 2}, {1, 2, 3}},
                                                    {{0, 1, 2}, {0, 3, 1}},
@@ -101,44 +109,115 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_va
                                                    {{3, 4, 5}, {1, 5, 2}, {4, 1, 9}},
                                                    {{6, 7, 8}, {5, 6, 7}}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> any1(bc2, ini{0, 0, 0, 1, 1, 2}, fc20);
+  Multi_parameter_filtered_complex any1(bc2, runtime_test::Dimensions{0, 0, 0, 1, 1, 2}, fc20);
   BOOST_CHECK_EQUAL(any1.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(any1.num_parameters(), 3);
   BOOST_CHECK(any1.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(any1.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[0].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[1].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[2].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[3].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[4].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_filtration_values()[5].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any1.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(any1.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[0].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[1].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[2].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[3].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[4].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any1)[5].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(any1).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(any1).size(), 6);
   BOOST_CHECK_EQUAL(any1.get_max_dimension(), 2);
 
-  Multi_parameter_filtered_complex<Fil, I, D> any2(bc2, ini{0, 0, 0, 1, 1, 2}, fc21);
+  std::vector<Fil> normalized;
+  for (const auto& corners : fc21) {
+    auto filtration = Fil::inf(3);
+    for (const auto& corner : corners) filtration.add_generator(corner);
+    normalized.push_back(std::move(filtration));
+  }
+  Multi_parameter_filtered_complex any2 =
+      runtime_test::complex<Fil>(bc2, runtime_test::Dimensions{0, 0, 0, 1, 1, 2}, normalized);
   BOOST_CHECK_EQUAL(any2.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(any2.num_parameters(), 3);
   BOOST_CHECK(any2.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(any2.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[0].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[1].num_generators(), 2);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[2].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[3].num_generators(), 2);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[4].num_generators(), 3);
-  BOOST_CHECK_EQUAL(any2.get_filtration_values()[5].num_generators(), 1);
-  BOOST_CHECK_EQUAL(any2.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(any2.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[0].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[1].num_generators(), 2);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[2].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[3].num_generators(), 2);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[4].num_generators(), 3);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(any2)[5].num_generators(), 1);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(any2).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(any2).size(), 6);
   BOOST_CHECK_EQUAL(any2.get_max_dimension(), 2);
 
-  Multi_parameter_filtered_complex<Multi_parameter_filtration_value<Flat_array_filtration<long int>>, I, D> copyCC(
-      copyC);
+  const BC emptyBoundaries = {{}, {}};
+  const DC vertexDimensions = {0, 0};
+  using NestedInput = std::vector<std::vector<std::vector<T>>>;
+  const NestedInput firstEmpty = {{}, {{2, 3, 4}}};
+  Complex inferred(emptyBoundaries, vertexDimensions, firstEmpty);
+  BOOST_REQUIRE_EQUAL(runtime_test::values<Fil>(inferred).size(), 2);
+  BOOST_CHECK_EQUAL(inferred.get_number_of_parameters(), 3);
+  // An empty corner set is absence, not a corner at (+Inf, +Inf, +Inf).
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(inferred)[0].num_generators(), 0);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(inferred)[0].num_parameters(), 3);
+  BOOST_CHECK(inferred.has_empty_lifetime(0));
+  BOOST_CHECK(!inferred.has_empty_lifetime(1));
+  BOOST_REQUIRE_EQUAL(inferred.present_cells().size(), 2);
+  BOOST_CHECK_EQUAL(inferred.present_cells()[0], 0);
+  BOOST_CHECK_EQUAL(inferred.present_cells()[1], 1);
+  BOOST_CHECK(runtime_test::values<Fil>(inferred)[1] == Fil(ini{2, 3, 4}));
+  BOOST_CHECK(runtime_test::boundaries(inferred) == emptyBoundaries);
+  BOOST_CHECK(runtime_test::dimensions(inferred) == vertexDimensions);
+
+  const NestedInput allEmpty(2);
+  Complex typedEmpty(emptyBoundaries, vertexDimensions, allEmpty, 3);
+  BOOST_REQUIRE_EQUAL(runtime_test::values<Fil>(typedEmpty).size(), 2);
+  BOOST_CHECK_EQUAL(typedEmpty.get_number_of_parameters(), 3);
+  for (I cell = 0; cell < 2; ++cell) {
+    BOOST_CHECK_EQUAL(runtime_test::values<Fil>(typedEmpty)[cell].num_generators(), 0);
+    BOOST_CHECK_EQUAL(runtime_test::values<Fil>(typedEmpty)[cell].num_parameters(), 3);
+    BOOST_CHECK(typedEmpty.has_empty_lifetime(cell));
+  }
+  BOOST_REQUIRE_EQUAL(typedEmpty.present_cells().size(), 2);
+  BOOST_CHECK_EQUAL(typedEmpty.present_cells()[0], 0);
+  BOOST_CHECK_EQUAL(typedEmpty.present_cells()[1], 0);
+
+  // Finite caller-provided arrivals must not activate absent cells.
+  Gudhi::multi_persistence::Slicer inferredQuery(inferred);
+  inferredQuery.set_slice({0, 7});
+  inferredQuery.initialize_persistence_computation();
+  BOOST_CHECK(inferredQuery.get_current_order() == (std::vector<I>{1}));
+  BOOST_CHECK(inferredQuery.get_flat_barcode() ==
+              (std::vector<std::array<double, 2>>{{7, std::numeric_limits<double>::infinity()}}));
+  Gudhi::multi_persistence::Slicer emptyQuery(typedEmpty);
+  emptyQuery.set_slice({0, 7});
+  emptyQuery.initialize_persistence_computation();
+  BOOST_CHECK(emptyQuery.get_current_order().empty());
+  BOOST_CHECK(emptyQuery.get_flat_barcode().empty());
+
+  // Preserve a nonempty +Inf corner separately from an empty lifetime.
+  const NestedInput infiniteCorner = {{}, {{Fil::T_inf, Fil::T_inf, Fil::T_inf}}};
+  const Complex withInfinity(emptyBoundaries, vertexDimensions, infiniteCorner);
+  BOOST_CHECK(withInfinity.has_empty_lifetime(0));
+  BOOST_CHECK(!withInfinity.has_empty_lifetime(1));
+  BOOST_CHECK(runtime_test::values<Fil>(withInfinity)[1] == Fil::inf(3));
+  Gudhi::multi_persistence::Slicer infinityQuery(withInfinity);
+  infinityQuery.set_slice({0, 7});
+  infinityQuery.initialize_persistence_computation();
+  BOOST_CHECK(infinityQuery.get_current_order() == (std::vector<I>{1}));
+  BOOST_CHECK(infinityQuery.get_flat_barcode() == inferredQuery.get_flat_barcode());
+  Complex emptyContainer(BC{}, DC{}, NestedInput{}, 3);
+  BOOST_CHECK_EQUAL(emptyContainer.get_number_of_parameters(), 0);
+  BOOST_CHECK(runtime_test::values<Fil>(emptyContainer).empty());
+
+  const NestedInput mismatched = {{}, {{1, 2}, {2, 3, 4}}};
+  BOOST_CHECK_THROW(Complex(emptyBoundaries, vertexDimensions, mismatched), std::invalid_argument);
+  const NestedInput zeroCorner = {{}, {{1, 2}, {}}};
+  BOOST_CHECK_THROW(Complex(emptyBoundaries, vertexDimensions, zeroCorner), std::invalid_argument);
+
+  Multi_parameter_filtered_complex copyCC = copyC.astype(Gudhi::multi_persistence::Grade_scalar::Int64);
   BOOST_CHECK_EQUAL(copyCC.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(copyCC.num_parameters(), 3);
   BOOST_CHECK(copyCC.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(copyCC.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(copyCC.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(copyCC.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(copyCC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(copyCC).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(copyCC).size(), 6);
   BOOST_CHECK_EQUAL(copyCC.get_max_dimension(), 2);
   // BOOST_CHECK_EQUAL(copyCC.get_dimension(0), 0);
   // BOOST_CHECK_EQUAL(copyCC.get_dimension(1), 0);
@@ -147,14 +226,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_va
   // BOOST_CHECK_EQUAL(copyCC.get_dimension(4), 1);
   // BOOST_CHECK_EQUAL(copyCC.get_dimension(5), 2);
 
-  Multi_parameter_filtered_complex<Multi_parameter_filtration_value<Flat_array_filtration<long int>>, I, D> copyCC2 =
-      copyC;
+  Multi_parameter_filtered_complex copyCC2 = copyC.astype(Gudhi::multi_persistence::Grade_scalar::Int64);
   BOOST_CHECK_EQUAL(copyCC2.get_number_of_cycle_generators(), 6);
   BOOST_CHECK_EQUAL(copyCC2.num_parameters(), 3);
   BOOST_CHECK(copyCC2.is_ordered_by_dimension());
-  BOOST_CHECK_EQUAL(copyCC2.get_filtration_values().size(), 6);
-  BOOST_CHECK_EQUAL(copyCC2.get_dimensions().size(), 6);
-  BOOST_CHECK_EQUAL(copyCC2.get_boundaries().size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::values<Fil>(copyCC2).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::dimensions(copyCC2).size(), 6);
+  BOOST_CHECK_EQUAL(runtime_test::boundaries(copyCC2).size(), 6);
   BOOST_CHECK_EQUAL(copyCC2.get_max_dimension(), 2);
   // BOOST_CHECK_EQUAL(copyCC2.get_dimension(0), 0);
   // BOOST_CHECK_EQUAL(copyCC2.get_dimension(1), 0);
@@ -165,10 +243,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_constructors, Fil, list_of_tested_va
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_sorts, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using Index = typename Complex::Index;
   using ini = std::initializer_list<typename Fil::value_type>;
 
@@ -176,40 +254,43 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_sorts, Fil, list_of_tested_variants)
   DC dc = {2, 0, 1, 0, 0, 3, 1};
   FC fc = {ini{3, 4, 5}, ini{0, 1, 2}, ini{0, 2, 2}, ini{0, 2, 1}, ini{1, 2, 3}, ini{6, 4, 5}, ini{1, 3, 3}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpx(bc, dc, fc);
+  Multi_parameter_filtered_complex cpx = runtime_test::complex<Fil>(bc, dc, fc);
   BOOST_CHECK(!cpx.is_ordered_by_dimension());
 
   bc = {{}, {}, {}, {0, 1}, {1, 2}, {3, 4}, {5}};
   dc = {0, 0, 0, 1, 1, 2, 3};
   fc = {ini{0, 2, 1}, ini{0, 1, 2}, ini{1, 2, 3}, ini{0, 2, 2}, ini{1, 3, 3}, ini{3, 4, 5}, ini{6, 4, 5}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> byDimC(cpx);
-  byDimC.sort_by_dimension_co_lexicographically();
+  Multi_parameter_filtered_complex byDimC(cpx);
+  byDimC = byDimC.colex().complex;
   BOOST_CHECK(byDimC.is_ordered_by_dimension());
-  BOOST_CHECK(byDimC.get_boundaries() == bc);
-  BOOST_CHECK(byDimC.get_dimensions() == dc);
-  BOOST_CHECK(byDimC.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(byDimC) == bc);
+  BOOST_CHECK(runtime_test::dimensions(byDimC) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(byDimC) == fc);
 
   bc = {{}, {}, {0, 1}, {}, {0, 3}, {2, 4}, {5}};
   dc = {0, 0, 1, 0, 1, 2, 3};
   fc = {ini{0, 1, 2}, ini{0, 2, 1}, ini{0, 2, 2}, ini{1, 2, 3}, ini{1, 3, 3}, ini{3, 4, 5}, ini{6, 4, 5}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> lexC(cpx);
-  lexC.sort([&lexC](Index i, Index j) -> bool {
-    const auto& filtrationValues = lexC.get_filtration_values();
+  Multi_parameter_filtered_complex lexC(cpx);
+  const auto filtrationValues = runtime_test::values<Fil>(lexC);
+  std::vector<Index> order(lexC.num_cells());
+  std::iota(order.begin(), order.end(), Index{0});
+  std::sort(order.begin(), order.end(), [&](Index i, Index j) {
     return is_strict_less_than_lexicographically(filtrationValues[i], filtrationValues[j]);
   });
+  lexC = lexC.permute(order).complex;
   BOOST_CHECK(!lexC.is_ordered_by_dimension());
-  BOOST_CHECK(lexC.get_boundaries() == bc);
-  BOOST_CHECK(lexC.get_dimensions() == dc);
-  BOOST_CHECK(lexC.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(lexC) == bc);
+  BOOST_CHECK(runtime_test::dimensions(lexC) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(lexC) == fc);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_other, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using Index = typename Complex::Index;
   using ini = std::initializer_list<typename Fil::value_type>;
 
@@ -217,27 +298,27 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_other, Fil, list_of_tested_variants)
   DC dc = {0, 0, 0, 1, 1, 2, 3};
   FC fc = {ini{0, 2, 1}, ini{0, 1, 2}, ini{1, 2, 3}, ini{0, 2, 2}, ini{1, 3, 3}, ini{3, 4, 5}, ini{6, 4, 5}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpx(bc, dc, fc);
-  Multi_parameter_filtered_complex<Fil, I, D> cpxToGrid(bc, dc, fc);
-  Multi_parameter_filtered_complex<Fil, I, D> cpxToGridCoord(bc, dc, fc);
+  Multi_parameter_filtered_complex cpx = runtime_test::complex<Fil>(bc, dc, fc);
+  Multi_parameter_filtered_complex cpxToGrid = runtime_test::complex<Fil>(bc, dc, fc);
+  Multi_parameter_filtered_complex cpxToGridCoord = runtime_test::complex<Fil>(bc, dc, fc);
 
-  std::vector<std::vector<typename Fil::value_type>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
+  std::vector<std::vector<double>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
   fc = {ini{0, 3, 0}, ini{0, 0, 4}, ini{2, 3, 4}, ini{0, 3, 4}, ini{2, 3, 4}, ini{4, 3, 4}, ini{8, 3, 4}};
 
-  cpxToGrid.coarsen_on_grid(grid, false);
+  cpxToGrid = cpxToGrid.coarsen(grid, false);
   BOOST_CHECK(cpxToGrid.is_ordered_by_dimension());
-  BOOST_CHECK(cpxToGrid.get_boundaries() == bc);
-  BOOST_CHECK(cpxToGrid.get_dimensions() == dc);
-  BOOST_CHECK(cpxToGrid.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(cpxToGrid) == bc);
+  BOOST_CHECK(runtime_test::dimensions(cpxToGrid) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(cpxToGrid) == fc);
   BOOST_CHECK_EQUAL(cpxToGrid.get_max_dimension(), 3);
 
   fc = {ini{0, 1, 0}, ini{0, 0, 1}, ini{1, 1, 1}, ini{0, 1, 1}, ini{1, 1, 1}, ini{2, 1, 1}, ini{3, 1, 1}};
 
-  cpxToGridCoord.coarsen_on_grid(grid);
+  cpxToGridCoord = cpxToGridCoord.coarsen(grid);
   BOOST_CHECK(cpxToGridCoord.is_ordered_by_dimension());
-  BOOST_CHECK(cpxToGridCoord.get_boundaries() == bc);
-  BOOST_CHECK(cpxToGridCoord.get_dimensions() == dc);
-  BOOST_CHECK(cpxToGridCoord.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(cpxToGridCoord) == bc);
+  BOOST_CHECK(runtime_test::dimensions(cpxToGridCoord) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(cpxToGridCoord) == fc);
   BOOST_CHECK_EQUAL(cpxToGridCoord.get_max_dimension(), 3);
 
   bc = {{}, {}, {}, {0, 1}, {1, 2}};
@@ -245,11 +326,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_other, Fil, list_of_tested_variants)
   fc = {ini{0, 2, 1}, ini{0, 1, 2}, ini{1, 2, 3}, ini{0, 2, 2}, ini{1, 3, 3}};
 
   BOOST_CHECK(cpx.is_ordered_by_dimension());
-  Index idx = cpx.prune_above_dimension(1);
+  auto edit = cpx.prune(1);
+  cpx = std::move(edit.complex);
+  Index idx = cpx.num_cells();
   BOOST_CHECK(cpx.is_ordered_by_dimension());
-  BOOST_CHECK(cpx.get_boundaries() == bc);
-  BOOST_CHECK(cpx.get_dimensions() == dc);
-  BOOST_CHECK(cpx.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(cpx) == bc);
+  BOOST_CHECK(runtime_test::dimensions(cpx) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(cpx) == fc);
   BOOST_CHECK_EQUAL(cpx.get_max_dimension(), 1);
   BOOST_CHECK_EQUAL(idx, 5);
 
@@ -257,43 +340,43 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_other, Fil, list_of_tested_variants)
   DC dc2 = {0, 0, 0, 1, 1, 2, 3};
   FC fc2 = {ini{0, 2, 1}, ini{0, 1, 2}, ini{3, 4, 5}, ini{0, 2, 0}, ini{1, 2, 4}, ini{3, 4, 3}, ini{6, 4, 2}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpxIncr(bc2, dc2, fc2);
-  cpxIncr.make_filtration_non_decreasing();
+  Multi_parameter_filtered_complex cpxIncr = runtime_test::complex<Fil>(bc2, dc2, fc2);
+  cpxIncr = cpxIncr.nondecreasing();
 
   fc2 = {ini{0, 2, 1}, ini{0, 1, 2}, ini{3, 4, 5}, ini{0, 2, 2}, ini{3, 4, 5}, ini{3, 4, 5}, ini{6, 4, 5}};
 
   BOOST_CHECK(cpxIncr.is_ordered_by_dimension());
-  BOOST_CHECK(cpxIncr.get_boundaries() == bc2);
-  BOOST_CHECK(cpxIncr.get_dimensions() == dc2);
-  BOOST_CHECK(cpxIncr.get_filtration_values() == fc2);
+  BOOST_CHECK(runtime_test::boundaries(cpxIncr) == bc2);
+  BOOST_CHECK(runtime_test::dimensions(cpxIncr) == dc2);
+  BOOST_CHECK(runtime_test::values<Fil>(cpxIncr) == fc2);
 
   bc2 = {{}, {0, 2}, {}, {}, {5}, {1, 6}, {2, 3}};
   dc2 = {0, 1, 0, 0, 3, 2, 2};
   fc2 = {ini{0, 2, 1}, ini{0, 2, 0}, ini{0, 1, 2}, ini{3, 4, 5}, ini{6, 4, 2}, ini{3, 4, 3}, ini{1, 2, 4}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpxIncr2(bc2, dc2, fc2);
-  cpxIncr2.make_filtration_non_decreasing();
+  Multi_parameter_filtered_complex cpxIncr2 = runtime_test::complex<Fil>(bc2, dc2, fc2);
+  cpxIncr2 = cpxIncr2.nondecreasing();
 
   fc2 = {ini{0, 2, 1}, ini{0, 2, 2}, ini{0, 1, 2}, ini{3, 4, 5}, ini{6, 4, 5}, ini{3, 4, 5}, ini{3, 4, 5}};
 
   BOOST_CHECK(!cpxIncr2.is_ordered_by_dimension());
-  BOOST_CHECK(cpxIncr2.get_boundaries() == bc2);
-  BOOST_CHECK(cpxIncr2.get_dimensions() == dc2);
-  BOOST_CHECK(cpxIncr2.get_filtration_values() == fc2);
+  BOOST_CHECK(runtime_test::boundaries(cpxIncr2) == bc2);
+  BOOST_CHECK(runtime_test::dimensions(cpxIncr2) == dc2);
+  BOOST_CHECK(runtime_test::values<Fil>(cpxIncr2) == fc2);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_friend, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
 
   BC bc = {{2, 6}, {}, {1, 3}, {}, {}, {0}, {1, 4}};
   DC dc = {2, 0, 1, 0, 0, 3, 1};
   FC fc = {ini{3, 4, 5}, ini{0, 1, 2}, ini{0, 2, 2}, ini{0, 2, 1}, ini{1, 2, 3}, ini{6, 4, 5}, ini{1, 3, 3}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpx(bc, dc, fc);
+  Multi_parameter_filtered_complex cpx = runtime_test::complex<Fil>(bc, dc, fc);
   BOOST_CHECK(!cpx.is_ordered_by_dimension());
 
   bc = {{}, {}, {}, {0, 1}, {1, 2}, {3, 4}, {5}};
@@ -302,45 +385,44 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_friend, Fil, list_of_tested_variants
 
   auto [byDimC, perm] = build_permuted_complex(cpx);
   BOOST_CHECK(byDimC.is_ordered_by_dimension());
-  BOOST_CHECK(byDimC.get_boundaries() == bc);
-  BOOST_CHECK(byDimC.get_dimensions() == dc);
-  BOOST_CHECK(byDimC.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(byDimC) == bc);
+  BOOST_CHECK(runtime_test::dimensions(byDimC) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(byDimC) == fc);
 
-  Multi_parameter_filtered_complex<Fil, I, D> byDimC2 = build_permuted_complex(cpx, perm);
+  Multi_parameter_filtered_complex byDimC2 = build_permuted_complex(cpx, perm);
   BOOST_CHECK(byDimC2.is_ordered_by_dimension());
-  BOOST_CHECK(byDimC2.get_boundaries() == bc);
-  BOOST_CHECK(byDimC2.get_dimensions() == dc);
-  BOOST_CHECK(byDimC2.get_filtration_values() == fc);
+  BOOST_CHECK(runtime_test::boundaries(byDimC2) == bc);
+  BOOST_CHECK(runtime_test::dimensions(byDimC2) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(byDimC2) == fc);
 
-  std::vector<std::vector<typename Fil::value_type>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
+  std::vector<std::vector<double>> grid = {{0, 2, 4, 8}, {0, 3, 6, 9}, {0, 4, 8, 16}};
 
-  auto cpxToGridCoord = build_complex_coarsen_on_grid(byDimC, grid);
+  auto cpxToGridCoord = byDimC.coarsen(grid);
 
-  using Complex2 = decltype(cpxToGridCoord);
-  using FC2 = typename Complex2::Filtration_value_container;
-  using ini2 = std::initializer_list<std::int32_t>;
+  using FC2 = std::vector<Fil>;
+  using ini2 = std::initializer_list<typename Fil::value_type>;
 
   FC2 fc2 = {ini2{0, 1, 0}, ini2{0, 0, 1}, ini2{1, 1, 1}, ini2{0, 1, 1}, ini2{1, 1, 1}, ini2{2, 1, 1}, ini2{3, 1, 1}};
 
   BOOST_CHECK(cpxToGridCoord.is_ordered_by_dimension());
-  BOOST_CHECK(cpxToGridCoord.get_boundaries() == bc);
-  BOOST_CHECK(cpxToGridCoord.get_dimensions() == dc);
-  BOOST_CHECK(cpxToGridCoord.get_filtration_values() == fc2);
+  BOOST_CHECK(runtime_test::boundaries(cpxToGridCoord) == bc);
+  BOOST_CHECK(runtime_test::dimensions(cpxToGridCoord) == dc);
+  BOOST_CHECK(runtime_test::values<Fil>(cpxToGridCoord) == fc2);
   BOOST_CHECK_EQUAL(cpxToGridCoord.get_max_dimension(), 3);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_serialization, Fil, list_of_tested_variants) {
-  using Complex = Multi_parameter_filtered_complex<Fil, I, D>;
-  using FC = typename Complex::Filtration_value_container;
-  using BC = typename Complex::Boundary_container;
-  using DC = typename Complex::Dimension_container;
+  using Complex = Multi_parameter_filtered_complex;
+  using FC = std::vector<Fil>;
+  using BC = runtime_test::Boundaries;
+  using DC = runtime_test::Dimensions;
   using ini = std::initializer_list<typename Fil::value_type>;
 
   BC bc = {{2, 6}, {}, {1, 3}, {}, {}, {0}, {1, 4}};
   DC dc = {2, 0, 1, 0, 0, 3, 1};
   FC fc = {ini{3, 4, 5}, ini{0, 1, 2}, ini{0, 2, 2}, ini{0, 2, 1}, ini{1, 2, 3}, ini{6, 4, 5}, ini{1, 3, 3}};
 
-  Multi_parameter_filtered_complex<Fil, I, D> cpx(bc, dc, fc);
+  Multi_parameter_filtered_complex cpx = runtime_test::complex<Fil>(bc, dc, fc);
   char* buffer = new char[1024];
   char* ptr = buffer;
 
@@ -348,11 +430,206 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_serialization, Fil, list_of_tested_v
   ptr = serialize_value_to_char_buffer(cpx, ptr);
   BOOST_CHECK_EQUAL(serSize, ptr - buffer);
 
-  Multi_parameter_filtered_complex<Fil, I, D> copy;
+  Multi_parameter_filtered_complex copy;
   const char* c_ptr = buffer;
   c_ptr = deserialize_value_from_char_buffer(copy, c_ptr);
   BOOST_CHECK_EQUAL(serSize, c_ptr - buffer);
   BOOST_CHECK(cpx == copy);
+  std::vector<char> bytes(buffer, buffer + serSize);
+  auto malformed = bytes;
+  malformed[0] ^= 1;
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(copy, std::span<const char>(malformed)), std::invalid_argument);
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(copy, std::span<const char>(bytes.data(), bytes.size() - 1)),
+                    std::invalid_argument);
+  auto trailing = bytes;
+  trailing.push_back('\0');
+  BOOST_CHECK_THROW(deserialize_value_from_char_buffer(copy, std::span<const char>(trailing)), std::invalid_argument);
+  BOOST_CHECK(copy == cpx);
+  BOOST_CHECK(deserialize_value_from_char_buffer(copy, std::span<const char>(bytes)) == bytes.data() + bytes.size());
+  BOOST_CHECK(copy == cpx);
 
   delete[] buffer;
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(packed_scalar_payload_and_retained_views, Fil, list_of_tested_variants) {
+  using Scalar = typename Fil::value_type;
+  runtime_test::Boundaries boundaries = {{}, {}, {0, 1}};
+  runtime_test::Dimensions dimensions = {0, 0, 1};
+  std::vector<std::vector<Scalar>> lifetimes = {{0, 1}, {1, 0}, {2, 2}};
+  Multi_parameter_filtered_complex complex(boundaries, dimensions, lifetimes);
+  const auto snapshot = complex;
+  const auto topology = snapshot.topology_view();
+  const auto grades = snapshot.grade_view();
+  BOOST_CHECK(grades.encoding == Gudhi::multi_persistence::Grade_encoding::Physical);
+  BOOST_CHECK(grades.storage == Gudhi::multi_persistence::Lifetime_storage::OneCritical);
+  if constexpr (std::is_same_v<Scalar, std::int32_t>)
+    BOOST_CHECK(grades.scalar == Gudhi::multi_persistence::Grade_scalar::Int32);
+  else if constexpr (std::is_same_v<Scalar, std::int64_t>)
+    BOOST_CHECK(grades.scalar == Gudhi::multi_persistence::Grade_scalar::Int64);
+  else if constexpr (std::is_same_v<Scalar, float>)
+    BOOST_CHECK(grades.scalar == Gudhi::multi_persistence::Grade_scalar::Float32);
+  else
+    BOOST_CHECK(grades.scalar == Gudhi::multi_persistence::Grade_scalar::Float64);
+  BOOST_REQUIRE_EQUAL(grades.value_count, 6);
+  const auto payload = static_cast<const Scalar*>(grades.values);
+  BOOST_CHECK_EQUAL(payload[1], Scalar{1});
+  boundaries[2].clear();
+  dimensions[2] = 0;
+  lifetimes[0][1] = Scalar{9};
+  BOOST_CHECK_EQUAL(topology.boundary(2).size(), 2);
+  BOOST_CHECK_EQUAL(topology.dimensions[2], 1);
+  BOOST_CHECK_EQUAL(payload[1], Scalar{1});
+  complex = Multi_parameter_filtered_complex{};
+  complex = complex;
+  BOOST_CHECK_EQUAL(snapshot.num_cells(), 3);
+  BOOST_CHECK_EQUAL(topology.boundary(2)[1], 1);
+  BOOST_CHECK_EQUAL(payload[1], Scalar{1});
+
+  const auto reordered = snapshot.permute(std::vector<I>{1, 0, 2});
+  BOOST_CHECK(reordered.new_to_old == (std::vector<I>{1, 0, 2}));
+  BOOST_CHECK(reordered.old_to_new == (std::vector<I>{1, 0, 2}));
+  BOOST_CHECK_EQUAL(payload[1], Scalar{1});
+  BOOST_CHECK_THROW(snapshot.permute(std::vector<I>{0, 0, 2}), std::invalid_argument);
+  // A proper subset is a supported structural edit with explicit provenance.
+  const auto subset = snapshot.permute(std::vector<I>{0, 1});
+  BOOST_CHECK(subset.new_to_old == (std::vector<I>{0, 1}));
+  BOOST_CHECK(subset.old_to_new == (std::vector<I>{0, 1, std::numeric_limits<I>::max()}));
+  BOOST_CHECK_EQUAL(subset.complex.num_cells(), 2);
+  BOOST_CHECK(runtime_test::boundaries(subset.complex) == (runtime_test::Boundaries{{}, {}}));
+  BOOST_CHECK(runtime_test::dimensions(subset.complex) == (runtime_test::Dimensions{0, 0}));
+  BOOST_CHECK(runtime_test::values<Fil>(subset.complex) == (std::vector<Fil>{Fil({0, 1}), Fil({1, 0})}));
+  BOOST_CHECK_THROW(snapshot.permute(std::vector<I>{0, 3}), std::invalid_argument);
+  BOOST_CHECK_EQUAL(topology.boundary(2).size(), 2);
+  BOOST_CHECK_EQUAL(payload[1], Scalar{1});
+}
+
+BOOST_AUTO_TEST_CASE(explicit_indexed_and_degree_rips_owners) {
+  using namespace Gudhi::multi_persistence;
+  const std::vector<Chain_offset> offsets = {0, 0, 0, 2};
+  const std::vector<Cell_id> indices = {0, 1};
+  const std::vector<Chain_dimension> dimensions = {0, 0, 1};
+  const std::vector<Chain_offset> axes = {4, 5};
+  std::vector<Grade_index> codes = {0, 1, 1, 0, 2, 2};
+  Multi_parameter_filtered_complex indexed(offsets, indices, dimensions, codes, 3, axes);
+  const auto indexedSnapshot = indexed;
+  const auto indexedView = indexedSnapshot.grade_view();
+  BOOST_CHECK(indexedView.encoding == Grade_encoding::Indexed);
+  BOOST_CHECK(indexedView.storage == Lifetime_storage::OneCritical);
+  codes[1] = 4;
+  BOOST_CHECK_EQUAL(indexedSnapshot.grade(0, 1), 1);
+
+  const std::vector<Grade_index> first = {0, 1, 0, 1, 1, 2};
+  const std::vector<Chain_offset> corners = {0, 2, 4, 6};
+  const std::vector<Grade_index> starts = {1, 1, 2};
+  const std::vector<Grade_index> steps = {-1, -1, -1};
+  auto compact = Multi_parameter_filtered_complex::from_degree_rips(offsets, indices, dimensions, first, corners,
+                                                                    starts, steps, axes);
+  BOOST_CHECK(compact.grade_view().storage == Lifetime_storage::DegreeRips);
+  BOOST_CHECK_EQUAL(compact.grade_view().value_count, 6);
+  const auto expanded = compact.materialize_corners();
+  BOOST_CHECK(expanded.grade_view().storage == Lifetime_storage::MultiCritical);
+  for (Cell_id cell = 0; cell < 3; ++cell) {
+    const auto [begin, end] = compact.corner_range(cell);
+    BOOST_CHECK_EQUAL(end - begin, 2);
+    for (Chain_offset corner = begin; corner < end; ++corner)
+      for (std::size_t parameter = 0; parameter < 2; ++parameter)
+        BOOST_CHECK_EQUAL(compact.grade(corner, parameter), expanded.grade(corner, parameter));
+  }
+  indexed = compact;
+  indexed = indexedSnapshot;
+  indexed = indexed;
+  BOOST_CHECK(indexed == indexedSnapshot);
+  BOOST_CHECK_EQUAL(static_cast<const Grade_index*>(indexedView.values)[1], 1);
+}
+
+BOOST_AUTO_TEST_CASE(complex_serialization_preserves_exact_int64_payload) {
+  const std::int64_t big = INT64_C(9007199254740993);
+  const std::vector<std::vector<std::int64_t>> grades = {{big, std::numeric_limits<std::int64_t>::lowest()},
+                                                         {std::numeric_limits<std::int64_t>::max(), big + 2}};
+  const Multi_parameter_filtered_complex source(runtime_test::Boundaries{{}, {}}, runtime_test::Dimensions{0, 0},
+                                                grades);
+  std::vector<char> bytes(get_serialization_size_of(source));
+  BOOST_CHECK(serialize_value_to_char_buffer(source, bytes.data()) == bytes.data() + bytes.size());
+  Multi_parameter_filtered_complex restored;
+  BOOST_CHECK(deserialize_value_from_char_buffer(restored, std::span<const char>(bytes)) ==
+              bytes.data() + bytes.size());
+  BOOST_CHECK(restored == source);
+  BOOST_CHECK(restored.grade_view().scalar == Gudhi::multi_persistence::Grade_scalar::Int64);
+  const auto values = static_cast<const std::int64_t*>(restored.grade_view().values);
+  BOOST_CHECK_EQUAL(values[0], big);
+  BOOST_CHECK_EQUAL(values[1], std::numeric_limits<std::int64_t>::lowest());
+  BOOST_CHECK_EQUAL(values[2], std::numeric_limits<std::int64_t>::max());
+  BOOST_CHECK_EQUAL(values[3], big + 2);
+}
+
+BOOST_AUTO_TEST_CASE(typed_coarsening_preserves_int64_grid_distinctions) {
+  using namespace Gudhi::multi_persistence;
+  const std::int64_t base = INT64_C(9007199254740992);
+  const std::vector<std::int64_t> axis = {base, base + 1, base + 2};
+  const std::array<Numeric_axis_view, 1> grid = {Numeric_axis_view{Grade_scalar::Int64, axis.data(), axis.size()}};
+  const Multi_parameter_filtered_complex source(runtime_test::Boundaries{{}, {}, {}}, runtime_test::Dimensions{0, 0, 0},
+                                                std::vector<std::vector<std::int64_t>>{{base}, {base + 1}, {base + 2}});
+  const auto coordinates = source.coarsen(grid, true);
+  const auto codes = static_cast<const std::int32_t*>(coordinates.grade_view().values);
+  BOOST_CHECK_EQUAL(codes[0], 0);
+  BOOST_CHECK_EQUAL(codes[1], 1);
+  BOOST_CHECK_EQUAL(codes[2], 2);
+  const auto snapped = source.coarsen(grid, false);
+  const auto values = static_cast<const std::int64_t*>(snapped.grade_view().values);
+  for (std::size_t i = 0; i < axis.size(); ++i) BOOST_CHECK_EQUAL(values[i], axis[i]);
+  BOOST_CHECK(snapped.shares_topology(source));
+
+  const std::array<double, 2> floatingAxis = {static_cast<double>(base), static_cast<double>(base + 2)};
+  const std::array<Numeric_axis_view, 1> floatingGrid = {
+      Numeric_axis_view{Grade_scalar::Float64, floatingAxis.data(), floatingAxis.size()}};
+  const auto tied = source.coarsen(floatingGrid, true);
+  BOOST_CHECK_EQUAL(static_cast<const std::int32_t*>(tied.grade_view().values)[1], 1);
+
+  const std::array<std::int64_t, 2> surrounding = {base - 1, base + 1};
+  const std::array<Numeric_axis_view, 1> surroundingGrid = {
+      Numeric_axis_view{Grade_scalar::Int64, surrounding.data(), surrounding.size()}};
+  const Multi_parameter_filtered_complex floatingSource(runtime_test::Boundaries{{}}, runtime_test::Dimensions{0},
+                                                        std::vector<std::vector<double>>{{static_cast<double>(base)}});
+  const auto floatingTie = floatingSource.coarsen(surroundingGrid, true);
+  BOOST_CHECK_EQUAL(static_cast<const std::int32_t*>(floatingTie.grade_view().values)[0], 1);
+  BOOST_CHECK_THROW(floatingSource.coarsen(surroundingGrid, false), std::overflow_error);
+  BOOST_CHECK_EQUAL(static_cast<const double*>(floatingSource.grade_view().values)[0], static_cast<double>(base));
+
+  const std::int64_t low = std::numeric_limits<std::int64_t>::lowest();
+  const std::int64_t high = std::numeric_limits<std::int64_t>::max();
+  const std::array<std::int64_t, 5> endpoints = {low, low + 2, base + 1, high - 2, high};
+  const std::array<Numeric_axis_view, 1> endpointGrid = {
+      Numeric_axis_view{Grade_scalar::Int64, endpoints.data(), endpoints.size()}};
+  const Multi_parameter_filtered_complex endpointSource(
+      runtime_test::Boundaries{{}, {}, {}, {}, {}}, runtime_test::Dimensions{0, 0, 0, 0, 0},
+      std::vector<std::vector<std::int64_t>>{{low}, {low + 2}, {base + 1}, {high - 2}, {high}});
+  const auto endpointResult = endpointSource.coarsen(endpointGrid, false);
+  const auto endpointValues = static_cast<const std::int64_t*>(endpointResult.grade_view().values);
+  for (std::size_t i = 0; i < endpoints.size(); ++i) BOOST_CHECK_EQUAL(endpointValues[i], endpoints[i]);
+
+  const std::array<Numeric_axis_view, 1> emptyGrid = {Numeric_axis_view{Grade_scalar::Int64, nullptr, 0}};
+  const auto emptyResult = source.coarsen(emptyGrid, false);
+  const auto emptyValues = static_cast<const std::int64_t*>(emptyResult.grade_view().values);
+  for (std::size_t i = 0; i < axis.size(); ++i) BOOST_CHECK_EQUAL(emptyValues[i], high);
+}
+
+BOOST_AUTO_TEST_CASE(typed_coarsening_uses_nearest_neighbors_without_midpoint_overflow) {
+  using namespace Gudhi::multi_persistence;
+  const auto coarsened_codes = [](const std::vector<double>& input, const std::array<double, 2>& axis) {
+    const Multi_parameter_filtered_complex source(runtime_test::Boundaries(input.size()),
+                                                  runtime_test::Dimensions(input.size(), 0), [&] {
+                                                    std::vector<std::vector<double>> rows;
+                                                    for (double value : input) rows.push_back({value});
+                                                    return rows;
+                                                  }());
+    const std::array<Numeric_axis_view, 1> grid = {Numeric_axis_view{Grade_scalar::Float64, axis.data(), axis.size()}};
+    const auto result = source.coarsen(grid, true);
+    const auto values = static_cast<const std::int32_t*>(result.grade_view().values);
+    return std::vector<std::int32_t>(values, values + input.size());
+  };
+  BOOST_CHECK(coarsened_codes({2, 5, 8}, {0, 10}) == (std::vector<std::int32_t>{0, 1, 1}));
+  BOOST_CHECK(coarsened_codes({1.2e308, 1.4e308}, {1.0e308, 1.6e308}) == (std::vector<std::int32_t>{0, 1}));
+  BOOST_CHECK(coarsened_codes({5.0e307}, {std::numeric_limits<double>::denorm_min(), 1.0e308}) ==
+              (std::vector<std::int32_t>{0}));
+  BOOST_CHECK(coarsened_codes({5.0e307}, {0, 1.0e308}) == (std::vector<std::int32_t>{1}));
 }
