@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <gudhi/Debug_utils.h>
@@ -61,7 +62,8 @@ inline void _add_cone(
   std::vector<std::ptrdiff_t> len(r), cnt(r, 0);
   std::ptrdiff_t offset = 0;
   for (std::size_t d = 0; d < r; ++d) {
-    const auto b = static_cast<std::ptrdiff_t>(basepoint(0, d));
+    // A base point below the grid (e.g. minus infinity) covers the cone from the first grid point.
+    const auto b = basepoint(0, d) > 0 ? static_cast<std::ptrdiff_t>(basepoint(0, d)) : std::ptrdiff_t{0};
     len[d] = static_cast<std::ptrdiff_t>(tensor.extent(d)) - b;
     if (len[d] <= 0) return;  // empty cone
     offset += b * static_cast<std::ptrdiff_t>(tensor.stride(d));
@@ -99,8 +101,9 @@ inline void _add_cone_boundary(
   std::ptrdiff_t off = 0;                // start at the all-"lo" corner
   for (std::size_t d = 0; d < r; ++d) {
     const auto st = static_cast<std::ptrdiff_t>(tensor.stride(d));
-    const auto lo = static_cast<std::ptrdiff_t>(basepoint(0, d));
+    const auto lo = basepoint(0, d) > 0 ? static_cast<std::ptrdiff_t>(basepoint(0, d)) : std::ptrdiff_t{0};
     const auto hi = static_cast<std::ptrdiff_t>(tensor.extent(d)) - 1;
+    if (lo > hi) return;  // outside the grid (e.g. the squeezed infinity sentinel): nothing to add
     off += lo * st;
     delta[d] = (hi - lo) * st;
   }
@@ -129,8 +132,15 @@ inline void _get_euler_surface(const Tensor<T> &out, const FilteredComplex &cpx,
     if (mobiusInversion && zeroPad) {
       _add_cone_boundary(out, fil, sign);
     } else if (mobiusInversion) {
-      for (std::size_t p = 0; p < fil.num_parameters(); ++p) coordinates[p] = fil(0, p);
-      out[coordinates] += sign;
+      // Skip simplices outside the active grid before indexing: the squeezed sentinel of an out-of-grid
+      // coordinate is the extent itself, which would otherwise alias another grid point.
+      bool inGrid = true;
+      for (std::size_t p = 0; p < fil.num_parameters() && inGrid; ++p) {
+        const auto c = fil(0, p);
+        inGrid = c >= 0 && c < static_cast<std::remove_cvref_t<decltype(c)>>(out.extent(p));
+        if (inGrid) coordinates[p] = static_cast<typename Tensor<T>::index_type>(c);
+      }
+      if (inGrid) out[coordinates] += sign;
     } else {
       _add_cone(out, fil, sign);
     }
@@ -148,7 +158,8 @@ inline Signed_measure<I, T> get_euler_signed_measure(const FilteredComplex &cpx,
     GUDHI_CHECK(value >= 0, std::invalid_argument("The shape must be explicit and all its values positive."));
     total *= static_cast<std::size_t>(value);
   }
-  if (total == 0) return {};
+  // Empty measures keep their coordinate width (one per parameter).
+  if (total == 0) return {static_cast<I>(shape.size()), {}, {}};
   std::vector<T> container(total, 0);
   Tensor<T> tensor(container, shape);
 

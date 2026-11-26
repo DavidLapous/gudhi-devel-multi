@@ -186,18 +186,22 @@ class Line_family {
 template <class Slicer, class Shape, typename U, class LineSlicer, typename OnEndpoint>
 inline void _for_each_endpoint(const Slice_sweep<Slicer, Line_family<Shape>, U> &sweep, LineSlicer &lineSlicer,
                                const Shape &position, OnEndpoint &&on_endpoint) {
-  const typename LineSlicer::value_type width = sweep.family().width();
+  const std::size_t width = sweep.family().width();
   const bool zeroPad = sweep.family().zero_pad();
 
   sweep.for_each_bar(lineSlicer, position, [&](std::size_t degreeIndex, auto birth, auto death) {
-    // some births are the squeezed infinity sentinel
-    if (birth >= width) return;
+    using Value = decltype(birth);
+    // Some births are the squeezed infinity sentinel; a bar dying before the grid contributes nothing.
+    if (!(birth < static_cast<Value>(width)) || !(death > Value{0})) return;
+    // A bar born before the grid (e.g. at minus infinity) is alive from its first point.
+    const std::size_t start = birth > Value{0} ? static_cast<std::size_t>(birth) : 0;
 
-    on_endpoint(degreeIndex, static_cast<std::size_t>(birth), 1);
-    if (death < width) {
+    on_endpoint(degreeIndex, start, 1);
+    if (death < static_cast<Value>(width)) {
       on_endpoint(degreeIndex, static_cast<std::size_t>(death), -1);
     } else if (zeroPad) {
-      on_endpoint(degreeIndex, static_cast<std::size_t>(width) - 1, -1);
+      // The padding point is the first point after the active grid: index `width`, not the last active one.
+      on_endpoint(degreeIndex, width, -1);
     }
   });
 }
@@ -341,7 +345,8 @@ inline Signed_measure<I, T> compute_hilbert_signed_measure(Slicer &slicer, const
     GUDHI_CHECK(value >= 0, std::invalid_argument("The shape must be explicit and all its values positive."));
     total *= static_cast<std::size_t>(value);
   }
-  if (total == 0) return {};
+  // Empty measures keep their coordinate width (degree + parameters).
+  if (total == 0) return {static_cast<I>(tensorShape.size()), {}, {}};
   std::vector<T> container(total, 0);
   Tensor<T> tensor(container, tensorShape);
 
@@ -398,7 +403,7 @@ inline Signed_measure<I, T> compute_sparse_hilbert_signed_measure(Slicer &slicer
                                                                   int n_jobs = -1) {
   GUDHI_CHECK(slicer.get_number_of_parameters() == shape.size(), std::invalid_argument("Invalid shape size."));
 
-  if (degrees.size() == 0) return {};
+  if (degrees.size() == 0) return {static_cast<I>(1 + shape.size()), {}, {}};
 
   return detail::_dispatch_on_number_of_parameters(
       slicer.get_number_of_parameters(), "Sparse Hilbert signed measure is implemented for 2, 3, and 4 parameters.",

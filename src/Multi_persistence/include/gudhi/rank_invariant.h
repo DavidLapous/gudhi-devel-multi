@@ -148,9 +148,10 @@ class Slice_path_family {
   template <typename Value>
   static bool clip_bar(const Bounds &bounds, Value birth, Value death, std::size_t &clippedBirth,
                        std::size_t &clippedDeath) {
-    // Compared before being converted: the values can be huge or infinite.
+    // Compared before being converted: the values can be negative, huge or infinite.
     if (!(birth < static_cast<Value>(bounds.firstStop))) return false;
-    clippedBirth = static_cast<std::size_t>(birth);
+    if (!(death > static_cast<Value>(bounds.lastStart))) return false;
+    clippedBirth = birth > Value{0} ? static_cast<std::size_t>(birth) : 0;
     clippedDeath = static_cast<std::size_t>(std::min(death, static_cast<Value>(bounds.lastStop)));
     return clippedDeath > bounds.lastStart;
   }
@@ -239,7 +240,10 @@ class Slice_path_family {
       const Value coordinate = fil(g, axisOrder_[segment]);
       if (coordinate > static_cast<Value>(path.upper[segment])) continue;
 
-      std::size_t position = std::max<std::size_t>(path.lower[segment], static_cast<std::size_t>(coordinate));
+      // Clamped before the conversion: a coordinate below the segment (e.g. minus infinity) starts it.
+      std::size_t position = coordinate > static_cast<Value>(path.lower[segment])
+                                 ? static_cast<std::size_t>(coordinate)
+                                 : static_cast<std::size_t>(path.lower[segment]);
       for (std::size_t a = 0; a < segment; ++a) position += path.upper[a];
       for (std::size_t a = segment + 1; a < N; ++a) position += path.lower[a];
       return static_cast<Value>(position);
@@ -413,7 +417,8 @@ inline Signed_measure<I, T> compute_sparse_rank_signed_measure(Slicer &slicer, c
                                                                bool ignoreInf, int n_jobs = -1) {
   GUDHI_CHECK(shape.size() == slicer.get_number_of_parameters(), std::invalid_argument("Invalid rank grid shape."));
 
-  if (degrees.size() == 0) return {};
+  // Empty measures keep their coordinate width (degree + birth + death).
+  if (degrees.size() == 0) return {static_cast<I>(1 + 2 * shape.size()), {}, {}};
 
   return detail::_dispatch_on_number_of_parameters(
       slicer.get_number_of_parameters(), "Sparse rank signed measure is implemented for 2, 3, and 4 parameters.",
