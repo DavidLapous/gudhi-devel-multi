@@ -9,6 +9,8 @@
  */
 
 #include <cstddef>
+#include <cstdint>
+#include <numeric>
 #include <vector>
 
 #define BOOST_TEST_DYN_LINK
@@ -112,6 +114,39 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(vy_initialization, Option, option_list) {
   BOOST_CHECK(order == empty2.get_current_order());
   BOOST_CHECK(barcode == get_barcode<Bar>(empty2.get_current_barcode()));
   BOOST_CHECK(cycles == get_all_cycles(empty2.get_all_current_representative_cycles()));
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(vy_initial_ties_preserve_cell_identities, Option, option_list) {
+  using V = Gudhi::vineyard::Vineyard_base<Option>;
+  using Bar = typename V::Bar;
+  constexpr std::size_t vertexCount = 20;
+  std::vector<std::vector<std::uint32_t>> boundaries(vertexCount + 1);
+  boundaries.back() = {0, vertexCount - 1};
+  std::vector<int> dimensions(vertexCount + 1, 0);
+  dimensions.back() = 1;
+  std::vector<double> values(vertexCount + 1, 0);
+  values.back() = 1;
+  std::vector<std::uint32_t> expectedOrder(vertexCount + 1);
+  std::iota(expectedOrder.begin(), expectedOrder.end(), 0);
+  const auto check = [&](V& vineyard) {
+    BOOST_CHECK(vineyard.get_current_order() == expectedOrder);
+    auto bars = get_barcode<Bar>(vineyard.get_current_barcode());
+    BOOST_REQUIRE_EQUAL(bars.size(), vertexCount);
+    for (std::size_t vertex = 0; vertex < vertexCount; ++vertex) {
+      const auto death = vertex == vertexCount - 1 ? vertexCount : Bar::inf;
+      BOOST_CHECK_EQUAL(bars[vertex], Bar(vertex, death, 0));
+    }
+  };
+  const auto before = [&](std::size_t first, std::size_t second) { return values[first] < values[second]; };
+  V fromValues(boundaries, dimensions, values);
+  check(fromValues);
+  V fromComparator(boundaries, dimensions, before);
+  check(fromComparator);
+  V reinitialized;
+  reinitialized.initialize(boundaries, dimensions, values);
+  check(reinitialized);
+  reinitialized.initialize(boundaries, dimensions, before);
+  check(reinitialized);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(vy_update, Option, option_list) {

@@ -156,7 +156,7 @@ class Vineyard_base {
 
   /**
    * @brief Constructor initializing the first barcode.
-   * 
+   *
    * @tparam BoundaryRange Range of ranges of integers. Has to implement a `size` method and an `operator[]` with
    * a another nested `operator[]`.
    * @tparam DimensionRange Range of integers. Has to implement a `operator[]` method.
@@ -229,7 +229,7 @@ class Vineyard_base {
 
   /**
    * @brief Initializes the first barcode by recomputing it from scratch.
-   * 
+   *
    * @tparam BoundaryRange Range of ranges of integers. Has to implement a `size` method and an `operator[]` with
    * a another nested `operator[]`.
    * @tparam DimensionRange Range of integers. Has to implement a `operator[]` method.
@@ -299,7 +299,7 @@ class Vineyard_base {
    *
    * @pre The first barcode has to have been initialized (either with the initializing constructor or
    * with one of the two @ref initialize "").
-   * 
+   *
    * @param i Position of the cell to swap with the cell at position `i + 1`.
    */
   template <typename I, class = std::enable_if_t<std::is_integral_v<I> > >
@@ -453,7 +453,10 @@ class Vineyard_base {
     std::sort(order_.begin(), order_.end(), [&](Index i, Index j) {
       if (dimensions[i] < dimensions[j]) return true;
       if (dimensions[i] > dimensions[j]) return false;
-      return std::forward<F>(is_before_in_filtration)(i, j);
+      if (std::forward<F>(is_before_in_filtration)(i, j)) return true;
+      if (std::forward<F>(is_before_in_filtration)(j, i)) return false;
+      // Keep initial vine identities independent of std::sort's tie permutation.
+      return i < j;
     });
 
     // simplex IDs need to be increasing in order, so the original ones cannot be used
