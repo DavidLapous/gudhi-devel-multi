@@ -52,7 +52,7 @@ add_executable_with_targets(Multi_persistence_mma_unit_test multipersistence_mma
 gudhi_add_boost_test(Multi_persistence_mma_unit_test)
 
 foreach(consumer IN ITEMS
-    simplex_tree_helpers complex projective_cover_kernel slicer
-    build_slicer_helpers batch_slice_helpers mma)
-  target_link_libraries(Multi_persistence_${consumer}_unit_test PRIVATE Multi_persistence_test_runtime)
+    simplex_tree_helpers complex projective_cover_kernel persistence_interface
+    slicer build_slicer_helpers batch_slice_helpers module mma)
+  target_link_libraries(Multi_persistence_${consumer}_unit_test Multi_persistence_test_runtime)
 endforeach()

@@ -445,8 +445,8 @@ class Module {
    */
   friend char *serialize_value_to_char_buffer(const Module &value, char *start) {
     char *curr = start;
-    curr = serialize_value_to_char_buffer(value.maxDim_, curr);
-    curr = serialize_value_to_char_buffer(value.module_, curr);
+    curr = Gudhi::serialize_value_to_char_buffer(value.maxDim_, curr);
+    curr = Gudhi::serialize_value_to_char_buffer(value.module_, curr);
     return curr;
   }
 
@@ -459,8 +459,8 @@ class Module {
    */
   friend const char *deserialize_value_from_char_buffer(Module &value, const char *start) {
     const char *curr = start;
-    curr = deserialize_value_from_char_buffer(value.maxDim_, curr);
-    curr = deserialize_value_from_char_buffer(value.module_, curr);
+    curr = Gudhi::deserialize_value_from_char_buffer(value.maxDim_, curr);
+    curr = Gudhi::deserialize_value_from_char_buffer(value.module_, curr);
     return curr;
   }
 
@@ -468,8 +468,8 @@ class Module {
    * @brief Returns the serialization size of the given summand.
    */
   friend std::size_t get_serialization_size_of(const Module &value) {
-    std::size_t size = get_serialization_size_of(value.maxDim_);
-    size += get_serialization_size_of(value.module_);
+    std::size_t size = Gudhi::get_serialization_size_of(value.maxDim_);
+    size += Gudhi::get_serialization_size_of(value.module_);
     return size;
   }
 
