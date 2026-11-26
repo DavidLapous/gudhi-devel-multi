@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -116,6 +117,16 @@ class Thread_safe_slicer {
     if constexpr (std::is_same_v<U, double>) {
       push_to(std::span<const double>(line.base_point()), std::span<const double>(line.direction()));
     } else {
+      // The projection uses double. Require wide integer coordinates to be in its consecutive-integer range.
+      if constexpr (std::is_integral_v<U> && std::numeric_limits<U>::digits > std::numeric_limits<double>::digits) {
+        constexpr auto limit = std::int64_t{1} << std::numeric_limits<double>::digits;
+        const auto outside = [](U value) { return std::cmp_less(value, -limit) || std::cmp_greater(value, limit); };
+        const auto& base_point = line.base_point();
+        const auto& slope = line.direction();
+        if (std::any_of(base_point.begin(), base_point.end(), outside) ||
+            std::any_of(slope.begin(), slope.end(), outside))
+          throw std::out_of_range("Integer line coordinates exceed the consecutive-integer range of double.");
+      }
       const std::vector<double> base(line.base_point().begin(), line.base_point().end());
       const std::vector<double> direction(line.direction().begin(), line.direction().end());
       push_to(base, direction);
