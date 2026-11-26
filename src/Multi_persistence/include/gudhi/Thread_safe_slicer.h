@@ -51,8 +51,18 @@ struct Persistence_pairs {
   std::uint64_t query_id = 0;
 };
 
-/** Owning native query worker. Distinct workers may run concurrently; calls on
- * one mutable worker must be serialized. Copies clone query state, not chains. */
+/**
+ * @class Thread_safe_slicer Thread_safe_slicer.h gudhi/Thread_safe_slicer.h
+ * @ingroup multi_persistence
+ *
+ * @brief Native query worker computing the persistence of 1-parameter slices of a packed chain complex.
+ *
+ * The worker retains an immutable @ref Multi_parameter_filtered_complex snapshot and owns its current slice and
+ * persistence state. Copies share the snapshot and clone the query state; see @ref clone and @ref fresh.
+ *
+ * Use one worker per concurrent query. The bundled backends keep mutable query state private to each worker;
+ * custom backends must do the same. Serialize queries on the same worker, including barcode and cycle calls.
+ */
 class Thread_safe_slicer {
  public:
   using value_type = double;
@@ -81,7 +91,16 @@ class Thread_safe_slicer {
   Thread_safe_slicer& operator=(Thread_safe_slicer&& other) noexcept;
   ~Thread_safe_slicer();
   void swap(Thread_safe_slicer& other) noexcept;
+  /**
+   * @brief Returns a copy of this worker: same snapshot, copies of the current slice and of the persistence state,
+   * which the copy then updates independently.
+   */
   Thread_safe_slicer clone() const;
+  /**
+   * @brief Returns a worker on the same snapshot, with copies of the current slice, backend options and factory, but
+   * with a newly created backend, so its persistence computation is not initialized. Use it instead of @ref clone
+   * when the persistence state of this worker is not needed, e.g., to give each thread its own worker.
+   */
   Thread_safe_slicer fresh() const;
 
   const Complex& get_filtered_complex() const noexcept { return complex_; }

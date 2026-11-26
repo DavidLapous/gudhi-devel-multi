@@ -28,8 +28,19 @@
 #include <gudhi/Thread_safe_slicer.h>
 
 namespace Gudhi::multi_persistence {
-/** Chain facade with one default native query worker. Ordinary copies share the
- * immutable chain and copy scalar arrivals, but start with fresh persistence. */
+/**
+ * @class Slicer Slicer.h gudhi/Slicer.h
+ * @ingroup multi_persistence
+ *
+ * @brief Chain facade with one default native query worker, a @ref Thread_safe_slicer to which the slice and
+ * persistence methods forward. Ordinary copies share the immutable chain and copy scalar arrivals, but start with
+ * fresh persistence.
+ *
+ * Like its default worker, a slicer is stateful and cannot serve simultaneous queries: for parallel queries, give
+ * each thread its own worker, from @ref fresh_worker or from `clone()`, which clones the default worker (see
+ * @ref Thread_safe_slicer::clone). Such workers keep the current snapshot alive and are unaffected by later changes
+ * of the slicer.
+ */
 class Slicer {
  public:
   using value_type = double;
@@ -58,6 +69,10 @@ class Slicer {
   ~Slicer();
   void swap(Slicer& other) noexcept;
   Thread_safe clone() const { return worker_.clone(); }
+  /**
+   * @brief Returns a new worker with a copy of the current slice but uninitialized persistence, see
+   * @ref Thread_safe_slicer::fresh.
+   */
   Thread_safe fresh_worker() const { return worker_.fresh(); }
   Thread_safe& default_worker() noexcept { return worker_; }
   const Thread_safe& default_worker() const noexcept { return worker_; }
@@ -119,7 +134,15 @@ class Slicer {
     return worker_.get_n_most_persistent_cycles(degree, count, update);
   }
 
-  // Replacement is transactional. Existing workers and views retain old owners.
+  /**
+   * @brief Replaces the chain by @p replacement, with a new default worker that keeps the backend options and factory
+   * but neither the slice (reset to zeros) nor the persistence state. Replacement is transactional: if it throws, the
+   * slicer is unchanged. The edit methods below go through it.
+   *
+   * Workers created before the call retain the old snapshot. Existing topology and grade views remain valid only
+   * while some owner retains the corresponding storage (e.g., a worker on the old snapshot or the replacement when
+   * it shares that storage).
+   */
   void replace_complex(Complex replacement);
   Chain_edit_result prune_above_dimension(Dimension max_dimension);
   void coarsen_on_grid(const std::vector<std::vector<double>>& grid, bool coordinate = true);
