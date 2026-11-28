@@ -40,6 +40,14 @@ namespace Gudhi::multi_persistence {
  * each thread its own worker, from @ref fresh_worker or from `clone()`, which clones the default worker (see
  * @ref Thread_safe_slicer::clone). Such workers keep the current snapshot alive and are unaffected by later changes
  * of the slicer.
+ *
+ * `Slicer(complex)` and default construction use `make_matrix_persistence_backend<Column_policy::UnorderedSet,
+ * Matrix_form::RU>` with the default @ref Backend_options. Other backends are selected with
+ * `Slicer(complex, options, factory)`; see @ref Thread_safe_slicer for the typed factories and the migration from
+ * the former `Slicer(complex, options)` form. The SCC and serialization entry points of a slicer are declared by
+ * their owner headers gudhi/Multi_persistence/scc_io.h and gudhi/Multi_persistence/slicer_serialization.h, both
+ * reexported by gudhi/slicer_helpers.h; @ref build_slicer_from_projective_cover_kernel is declared by
+ * gudhi/Projective_cover_kernel.h.
  */
 class Slicer {
  public:
@@ -60,8 +68,8 @@ class Slicer {
   template <typename Value = double>
   using Multi_dimensional_flat_barcode = Thread_safe::Multi_dimensional_flat_barcode<Value>;
 
-  explicit Slicer(Complex complex = {}, Backend_options options = {},
-                  Backend_factory factory = make_persistence_backend);
+  explicit Slicer(Complex complex = {});
+  explicit Slicer(Complex complex, Backend_options options, Backend_factory factory);
   Slicer(const Slicer& other);
   Slicer(Slicer&& other) noexcept;
   Slicer& operator=(const Slicer& other);
@@ -161,13 +169,10 @@ class Slicer {
 Slicer build_permuted_slicer(const Slicer& source, const std::vector<Cell_id>& new_to_old);
 std::pair<Slicer, std::vector<Cell_id>> build_permuted_slicer(const Slicer& source);
 Slicer build_slicer_coarsen_on_grid(const Slicer& source, const std::vector<std::vector<double>>& grid);
-Slicer build_slicer_from_projective_cover_kernel(const Slicer& source, Chain_dimension degree);
-void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int degree = -1,
-                              bool rivet_compatible = false, bool ignore_last_generators = false,
-                              bool strip_comments = false, bool reverse = false);
-char* serialize_value_to_char_buffer(const Slicer& source, char* start);
-const char* deserialize_value_from_char_buffer(Slicer& destination, const char* start);
-std::size_t get_serialization_size_of(const Slicer& source);
 }  // namespace Gudhi::multi_persistence
+
+#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
+#include <gudhi/Multi_persistence/query_worker_impl.h>
+#endif
 
 #endif  // GUDHI_MP_SLICER_H_INCLUDED

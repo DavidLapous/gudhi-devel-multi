@@ -78,7 +78,7 @@ class Clearing_matrix : public Gudhi::persistence_matrix::Matrix<Options> {
 }  // namespace detail
 
 // Options vary only the persistence algorithm. No grade storage participates in
-// this implementation; bundled specializations are owned by backend source TUs.
+// this implementation; a typed factory instantiates exactly one specialization.
 template <class PosIdxPersistenceMatrixOptions>
 class Persistence_interface_homology final : public detail::Backend_state {
  public:

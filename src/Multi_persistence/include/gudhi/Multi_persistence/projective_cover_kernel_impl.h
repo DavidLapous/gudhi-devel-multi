@@ -10,28 +10,30 @@
  */
 
 /**
- * @file projective_cover_kernel.cpp
+ * @file projective_cover_kernel_impl.h
  * @author David Loiseaux
- * @brief Implementation of the projective-cover kernel.
+ * @brief Owner of the projective-cover kernel, see gudhi/Projective_cover_kernel.h. Included by that header in the
+ * header-only profile and by the runtime owner in the compiled profile.
  */
 
+#ifndef GUDHI_MULTI_PERSISTENCE_PROJECTIVE_COVER_KERNEL_IMPL_H_
+#define GUDHI_MULTI_PERSISTENCE_PROJECTIVE_COVER_KERNEL_IMPL_H_
+
+#include <exception>  // before Multi_parameter_filtration_value.h, whose Boost safe_numerics needs std::terminate
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <variant>
+
 #include <gudhi/Projective_cover_kernel.h>
-#include <gudhi/slicer_helpers.h>
+#include <gudhi/Slicer.h>
+#include <gudhi/Multi_persistence/filtration_value_conversions.h>
 #include <gudhi/Multi_parameter_filtration_value.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Matrix.h>
 
-#include <set>
-#include <memory>
-
-// Reuse the shared core's filtration instantiations instead of hiding duplicate inline symbols.
-#if __has_include(<filtrations_extern_templates.h>)
-#include <gudhi/Multi_filtration/Degree_bifiltration.h>
-#include <filtrations_extern_templates.h>
-#endif
-
 namespace Gudhi::multi_persistence {
-namespace {
+namespace detail::projective_cover {
 // Matrix policy dispatch is independent of grade scalar dispatch: there is no
 // Numeric_kernel<Scalar,Column> product in the compiled helper.
 class Kernel_matrix {
@@ -418,13 +420,13 @@ class Numeric_kernel {
   }
 };
 
-}  // namespace
-Projective_cover_kernel::Projective_cover_kernel(const Multi_parameter_filtered_complex &source, Chain_dimension degree,
-                                                 persistence_matrix::Column_types column) {
+}  // namespace detail::projective_cover
+GUDHI_MULTI_PERSISTENCE_INLINE Projective_cover_kernel::Projective_cover_kernel(
+    const Multi_parameter_filtered_complex &source, Chain_dimension degree, persistence_matrix::Column_types column) {
   if (source.storage_kind() == Lifetime_storage::DegreeRips)
     throw std::invalid_argument("Projective cover requires explicit corners; call materialize_corners().");
   auto run = [&]<class Scalar>() {
-    Numeric_kernel<Scalar> kernel(source, degree, column);
+    detail::projective_cover::Numeric_kernel<Scalar> kernel(source, degree, column);
     generators_ = kernel.build_generators();
     result_ = kernel.create_complex();
     if (source.grades().encoding == Grade_encoding::Indexed) {
@@ -471,4 +473,12 @@ Projective_cover_kernel::Projective_cover_kernel(const Multi_parameter_filtered_
       throw std::invalid_argument("Invalid projective-cover scalar type.");
   }
 }
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer build_slicer_from_projective_cover_kernel(const Slicer &source,
+                                                                                Chain_dimension degree) {
+  const auto sorted = source.get_filtered_complex().colex().complex;
+  return Slicer(Projective_cover_kernel(sorted, degree).create_complex(), source.backend_options(),
+                source.backend_factory());
+}
 }  // namespace Gudhi::multi_persistence
+
+#endif  // GUDHI_MULTI_PERSISTENCE_PROJECTIVE_COVER_KERNEL_IMPL_H_

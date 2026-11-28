@@ -1,20 +1,5 @@
 include(GUDHI_boost_test)
 
-# Common chain owners and runtime workers are compiled once, independently of grade fixtures.
-add_library(Multi_persistence_test_runtime STATIC
-  ../src/packed_complex.cpp
-  ../src/grade_numeric.cpp
-  ../src/query_worker.cpp
-  ../src/persistence_backend.cpp
-  ../src/persistence_backend_unordered_set.cpp
-  ../src/persistence_backend_vector.cpp
-  ../src/persistence_backend_intrusive_set.cpp
-  ../src/persistence_backend_cohomology.cpp
-  ../src/slicer_helpers.cpp
-  ../src/projective_cover_kernel.cpp)
-target_compile_features(Multi_persistence_test_runtime PUBLIC cxx_std_20)
-target_link_libraries(Multi_persistence_test_runtime PUBLIC TBB::tbb)
-
 add_executable_with_targets(Multi_persistence_box_unit_test multipersistence_box_unit_test.cpp TBB::tbb)
 gudhi_add_boost_test(Multi_persistence_box_unit_test)
 
@@ -51,8 +36,12 @@ gudhi_add_boost_test(Multi_persistence_module_unit_test)
 add_executable_with_targets(Multi_persistence_mma_unit_test multipersistence_mma_unit_test.cpp TBB::tbb)
 gudhi_add_boost_test(Multi_persistence_mma_unit_test)
 
+# The packed runtime is header-only: each consumer compiles only the backends it constructs. It requires C++20;
+# TBB stays optional (add_executable_with_targets links it only when found).
 foreach(consumer IN ITEMS
     simplex_tree_helpers complex projective_cover_kernel persistence_interface
     slicer build_slicer_helpers batch_slice_helpers module mma)
-  target_link_libraries(Multi_persistence_${consumer}_unit_test Multi_persistence_test_runtime)
+  if(TARGET Multi_persistence_${consumer}_unit_test)
+    target_compile_features(Multi_persistence_${consumer}_unit_test PRIVATE cxx_std_20)
+  endif()
 endforeach()

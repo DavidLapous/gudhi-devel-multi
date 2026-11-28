@@ -21,6 +21,9 @@
 
 #include <gudhi/Slicer.h>
 #include <gudhi/slicer_helpers.h>
+#include <gudhi/Multi_persistence/Persistence_backend_matrix.h>
+#include <gudhi/Multi_persistence/Persistence_backend_vineyard.h>
+#include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
 
 namespace runtime_test {
 using namespace Gudhi::multi_persistence;
@@ -33,6 +36,15 @@ template <class Grade, Backend_kind Kind = Backend_kind::Matrix, Matrix_form For
 struct Case {
   using grade_type = Grade;
   static Backend_options options() { return {Kind, Form, Column_policy::IntrusiveSet, Vineyard}; }
+  // The typed factory compiling exactly the variant described by options().
+  static Backend_factory factory() {
+    if constexpr (Kind == Backend_kind::Cohomology)
+      return make_cohomology_persistence_backend;
+    else if constexpr (Vineyard)
+      return make_vineyard_persistence_backend<Column_policy::IntrusiveSet, Form>;
+    else
+      return make_matrix_persistence_backend<Column_policy::IntrusiveSet, Form>;
+  }
 };
 
 template <class Fil, class Boundaries, class Dimensions>

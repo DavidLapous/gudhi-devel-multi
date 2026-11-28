@@ -70,11 +70,18 @@ class Persistence_backend {
       bool update, std::optional<Chain_dimension> dimension = std::nullopt) = 0;
 };
 
-// Bundled factories select precompiled components at construction, never per incidence.
-// A downstream provider (Graph) supplies the same function contract to the native worker;
-// no global registration, dynamic lookup or independently shipped plugin ABI is involved.
+/**
+ * @brief Creates the persistence backend of a query worker. A worker keeps its options and its factory together and
+ * calls the factory at construction and at each fresh persistence lifecycle, never per incidence.
+ *
+ * GUDHI ships typed factories, each compiling exactly one backend variant and rejecting options that do not describe
+ * it: `make_matrix_persistence_backend<Column, Form>` (gudhi/Multi_persistence/Persistence_backend_matrix.h),
+ * `make_vineyard_persistence_backend<Column, Form>` (gudhi/Multi_persistence/Persistence_backend_vineyard.h) and
+ * `make_cohomology_persistence_backend` (gudhi/Multi_persistence/Persistence_interface_cohomology.h). A downstream
+ * provider (e.g. a graph backend) supplies the same function contract; there is no global registration, dynamic lookup
+ * or plugin ABI. Selecting a factory from runtime options is the caller's responsibility.
+ */
 using Backend_factory = std::unique_ptr<Persistence_backend> (*)(const Backend_options&);
-std::unique_ptr<Persistence_backend> make_persistence_backend(const Backend_options& options);
 
 }  // namespace Gudhi::multi_persistence
 

@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <gudhi/Multi_persistence/Chain_views.h>
+#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 using Grade_index = std::int32_t;
@@ -163,7 +164,8 @@ class Multi_parameter_filtered_complex {
   std::shared_ptr<const Packed_grades> grades_;
 };
 
-// Physical range construction has one implementation owner in packed_complex.cpp.
+#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
+// Compiled profile: physical range construction is instantiated once, by the runtime owner.
 #define GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(Scalar)                                  \
   extern template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(      \
       std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,             \
@@ -181,6 +183,7 @@ GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(std::int64_t)
 GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(float)
 GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(double)
 #undef GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS
+#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
 struct Chain_edit_result {
   Multi_parameter_filtered_complex complex;
   std::vector<Cell_id> old_to_new;  // Removed cells use UINT32_MAX.
@@ -191,5 +194,10 @@ void project_to_line(const Multi_parameter_filtered_complex&, std::span<const do
 void bounding_box(const Multi_parameter_filtered_complex&, std::span<double> lower, std::span<double> upper,
                   bool ignore_infinite = true);
 }  // namespace Gudhi::multi_persistence
+
+#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
+#include <gudhi/Multi_persistence/packed_complex_impl.h>
+#include <gudhi/Multi_persistence/grade_numeric_impl.h>
+#endif
 
 #endif  // GUDHI_MP_FILTERED_COMPLEX_H_INCLUDED

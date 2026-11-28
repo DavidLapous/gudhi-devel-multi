@@ -10,46 +10,29 @@
  */
 
 /**
- * @file grade_numeric.cpp
+ * @file grade_numeric_impl.h
  * @author David Loiseaux
- * @brief Numeric operations on packed filtration grades.
+ * @brief Owner of the line projection and bounding-box kernels declared in gudhi/Multi_parameter_filtered_complex.h.
+ * Included by that header in the header-only profile and by the runtime owner in the compiled profile.
  */
 
-#include <gudhi/Multi_parameter_filtered_complex.h>
-#include <gudhi/Multi_filtration/multi_filtration_utils.h>
+#ifndef GUDHI_MULTI_PERSISTENCE_GRADE_NUMERIC_IMPL_H_
+#define GUDHI_MULTI_PERSISTENCE_GRADE_NUMERIC_IMPL_H_
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
+#include <stdexcept>
 
-#include "grade_access.h"
+#include <gudhi/Multi_parameter_filtered_complex.h>
+#include <gudhi/Multi_filtration/multi_filtration_utils.h>
+#include <gudhi/Multi_persistence/grade_access.h>
 
 namespace Gudhi::multi_persistence {
-namespace detail {
-template <class T>
-T affine_grade(Grade_view view, std::size_t cell, Chain_offset corner) {
-  const auto ordinal = corner - view.cell_corner_offsets[cell];
-  const auto start = static_cast<const T*>(view.second_axis_starts)[cell];
-  const auto step = static_cast<const T*>(view.second_axis_steps)[cell];
-  if constexpr (std::is_integral_v<T>) {
-    const Wide_integer value = static_cast<Wide_integer>(start) + static_cast<Wide_integer>(ordinal) * step;
-    if (value <= std::numeric_limits<T>::lowest() || value >= std::numeric_limits<T>::max())
-      throw std::overflow_error("Implicit affine physical coordinate exceeds its finite scalar range.");
-    return static_cast<T>(value);
-  } else {
-    const T value = start + static_cast<T>(ordinal) * step;
-    if (!std::isfinite(value)) throw std::overflow_error("Implicit affine physical coordinate is nonfinite.");
-    return value;
-  }
-}
-template std::int32_t affine_grade<std::int32_t>(Grade_view, std::size_t, Chain_offset);
-template std::int64_t affine_grade<std::int64_t>(Grade_view, std::size_t, Chain_offset);
-template float affine_grade<float>(Grade_view, std::size_t, Chain_offset);
-template double affine_grade<double>(Grade_view, std::size_t, Chain_offset);
-}  // namespace detail
 
-namespace {
+namespace detail::grade_numeric {
 template <class T>
 double exact_double(T value) {
   constexpr auto neg = Gudhi::multi_filtration::detail::MF_T_m_inf<T>;
@@ -223,9 +206,10 @@ void dispatch_bounds(const Multi_parameter_filtered_complex& c, std::span<double
       break;
   }
 }
-}  // namespace
-void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const double> base,
-                     std::span<const double> direction, std::span<double> output) {
+}  // namespace detail::grade_numeric
+GUDHI_MULTI_PERSISTENCE_INLINE void project_to_line(const Multi_parameter_filtered_complex& c,
+                                                    std::span<const double> base, std::span<const double> direction,
+                                                    std::span<double> output) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed projection requires the caller-owned physical coordinate grid.");
   if (base.size() != c.num_parameters() || (!direction.empty() && direction.size() != c.num_parameters()) ||
@@ -242,38 +226,40 @@ void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const 
   if (!c.num_cells()) return;
   switch (c.grade_view().scalar) {
     case Grade_scalar::Int32:
-      dispatch_projection<std::int32_t>(c, base, direction, output);
+      detail::grade_numeric::dispatch_projection<std::int32_t>(c, base, direction, output);
       break;
     case Grade_scalar::Int64:
-      dispatch_projection<std::int64_t>(c, base, direction, output);
+      detail::grade_numeric::dispatch_projection<std::int64_t>(c, base, direction, output);
       break;
     case Grade_scalar::Float32:
-      dispatch_projection<float>(c, base, direction, output);
+      detail::grade_numeric::dispatch_projection<float>(c, base, direction, output);
       break;
     case Grade_scalar::Float64:
-      dispatch_projection<double>(c, base, direction, output);
+      detail::grade_numeric::dispatch_projection<double>(c, base, direction, output);
       break;
   }
 }
-void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower, std::span<double> upper,
-                  bool ignore_infinite) {
+GUDHI_MULTI_PERSISTENCE_INLINE void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower,
+                                                 std::span<double> upper, bool ignore_infinite) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed bounding boxes require the caller-owned physical coordinate grid.");
   if (lower.size() != c.num_parameters() || upper.size() != c.num_parameters())
     throw std::invalid_argument("Bounding box extent does not match snapshot.");
   switch (c.grade_view().scalar) {
     case Grade_scalar::Int32:
-      dispatch_bounds<std::int32_t>(c, lower, upper, ignore_infinite);
+      detail::grade_numeric::dispatch_bounds<std::int32_t>(c, lower, upper, ignore_infinite);
       break;
     case Grade_scalar::Int64:
-      dispatch_bounds<std::int64_t>(c, lower, upper, ignore_infinite);
+      detail::grade_numeric::dispatch_bounds<std::int64_t>(c, lower, upper, ignore_infinite);
       break;
     case Grade_scalar::Float32:
-      dispatch_bounds<float>(c, lower, upper, ignore_infinite);
+      detail::grade_numeric::dispatch_bounds<float>(c, lower, upper, ignore_infinite);
       break;
     case Grade_scalar::Float64:
-      dispatch_bounds<double>(c, lower, upper, ignore_infinite);
+      detail::grade_numeric::dispatch_bounds<double>(c, lower, upper, ignore_infinite);
       break;
   }
 }
 }  // namespace Gudhi::multi_persistence
+
+#endif  // GUDHI_MULTI_PERSISTENCE_GRADE_NUMERIC_IMPL_H_

@@ -22,10 +22,12 @@
 
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/persistence_matrix_options.h>
+#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
-/** Native two-parameter projective-cover kernel. Numeric dispatch and matrix
- * implementation are compiled out of line, independent of query backends. */
+class Slicer;
+/** Native two-parameter projective-cover kernel. This header owns the numeric dispatch and the matrix
+ * implementation, independently of query backends; they are not part of the gudhi/Slicer.h closure. */
 class Projective_cover_kernel {
  public:
   Projective_cover_kernel(const Multi_parameter_filtered_complex& source, Chain_dimension degree,
@@ -37,6 +39,14 @@ class Projective_cover_kernel {
   Multi_parameter_filtered_complex result_;
   std::vector<std::vector<Cell_id>> generators_;
 };
+
+/** Slicer on the projective-cover kernel of @p source in @p degree, with the backend options and factory of
+ * @p source. */
+Slicer build_slicer_from_projective_cover_kernel(const Slicer& source, Chain_dimension degree);
 }  // namespace Gudhi::multi_persistence
+
+#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
+#include <gudhi/Multi_persistence/projective_cover_kernel_impl.h>
+#endif
 
 #endif  // GUDHI_MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED

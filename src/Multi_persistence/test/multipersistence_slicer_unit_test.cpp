@@ -185,17 +185,17 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_constructors, Config, list_of_tested_varian
   using Fil = typename Config::grade_type;
   using OtherSlicer = Slicer;
 
-  Slicer empty({}, Config::options());
+  Slicer empty({}, Config::options(), Config::factory());
   test_slicer_constructors_empty(empty);
   test_slicer_constructors_empty(empty.fresh_worker());
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s1(cpx, Config::options());
+  Slicer s1(cpx, Config::options(), Config::factory());
   test_slicer_constructors(s1);
   test_slicer_constructors(s1.fresh_worker());
 
-  Slicer s2(std::move(cpx), Config::options());
+  Slicer s2(std::move(cpx), Config::options(), Config::factory());
   test_slicer_constructors(s2);
   test_slicer_constructors(s2.fresh_worker());
 
@@ -204,7 +204,8 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_constructors, Config, list_of_tested_varian
   test_slicer_constructors(copy.fresh_worker());
 
   OtherSlicer copy2(copy.get_filtered_complex().astype(Gudhi::multi_persistence::Grade_scalar::Int64),
-                    {Gudhi::multi_persistence::Backend_kind::Cohomology});
+                    {Gudhi::multi_persistence::Backend_kind::Cohomology},
+                    Gudhi::multi_persistence::make_cohomology_persistence_backend);
   test_slicer_constructors(copy2);
   OtherSlicer copy3 = copy2;
   test_slicer_constructors(copy3);
@@ -271,7 +272,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_accessors, Config, list_of_tested_variants)
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_accessors(s);
   test_slicer_accessors(s.fresh_worker());
   test_slicer_accessors(Thread_safe_slicer(s));
@@ -297,7 +298,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Config, list_of_tested_variants)
   const auto sourceBoundaries = runtime_test::boundaries(cpx);
   const auto sourceDimensions = runtime_test::dimensions(cpx);
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_slice_modifiers(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_slice_modifiers(wc);
@@ -348,7 +349,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Config, list_of_tested_variants)
   BOOST_CHECK(cpx == sourceSnapshot);
   BOOST_CHECK(runtime_test::values<Fil>(cpx) == sourceValues);
 
-  Slicer s2(cpx, Config::options());
+  Slicer s2(cpx, Config::options(), Config::factory());
   const auto pruned = s2.prune_above_dimension(0);
   // Unordered inputs are pruned in colex order of their unchanged source grades.
   BOOST_CHECK(pruned.new_to_old == (std::vector<I>{1, 0, 2, 7}));
@@ -373,7 +374,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Config, list_of_tested_variants)
   BOOST_CHECK(s2.get_boundary(2).empty());
   BOOST_CHECK(s2.get_boundary(3).empty());
 
-  Slicer s3(cpx, Config::options());
+  Slicer s3(cpx, Config::options(), Config::factory());
   std::vector<std::vector<T>> real = {{0., 1. / 6., 1. / 7.},      {0., 1. / 6., 0.},           {0., 0., 2. / 7.},
                                       {1. / 2., 1. / 6., 2. / 7.}, {1. / 2., 1. / 2., 4. / 7.}, {1., 1. / 3., 4. / 7.},
                                       {1., 2. / 3., 5. / 7.},      {5. / 6., 5. / 6., 1.},      {5. / 6., 1., 1.}};
@@ -387,7 +388,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_modifiers, Config, list_of_tested_variants)
     }
   }
 
-  Slicer s4(cpx, Config::options());
+  Slicer s4(cpx, Config::options(), Config::factory());
   real = {{0., 1. / 2., 1. / 2.},      {0., 1. / 2., 1. / 4.}, {0., 1. / 4., 3. / 4.},
           {3. / 4., 1. / 2., 3. / 4.}, {3. / 4., 1., 5. / 4.}, {3. / 2., 3. / 4., 5. / 4.},
           {3. / 2., 5. / 4., 3. / 2.}, {5. / 4., 3. / 2., 2.}, {5. / 4., 7. / 4., 2.}};
@@ -542,7 +543,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_persistence, Config, list_of_tested_variant
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_persistence(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_persistence(wc);
@@ -634,7 +635,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_vineyard, Config, list_of_tested_variants2)
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_vineyard(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_vineyard(wc);
@@ -747,7 +748,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_rep_cycles, Config, list_of_tested_variants
 
   auto cpx = build_rep_cycle_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_rep_cycles(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_rep_cycles(wc);
@@ -756,7 +757,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_rep_cycles, Config, list_of_tested_variants
 
   cpx = build_rep_cycle_input_complex2<Fil>();
 
-  Slicer s2(cpx, Config::options());
+  Slicer s2(cpx, Config::options(), Config::factory());
   test_slicer_rep_cycles2(s2);
   Thread_safe_slicer wc2 = s2.fresh_worker();
   test_slicer_rep_cycles2(wc2);
@@ -767,7 +768,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_rep_cycles, Config, list_of_tested_variants
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_serialization, Config, list_of_tested_variants) {
   using Fil = typename Config::grade_type;
 
-  Slicer s(build_simple_input_complex<Fil>(), Config::options());
+  Slicer s(build_simple_input_complex<Fil>(), Config::options(), Config::factory());
   s.set_slice({0, 1, 2, 3, 4, 5, 6, 7, 8});
   s.initialize_persistence_computation();
   char* buffer = new char[1024];
@@ -777,7 +778,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_serialization, Config, list_of_tested_varia
   ptr = serialize_value_to_char_buffer(s, ptr);
   BOOST_CHECK_EQUAL(serSize, ptr - buffer);
 
-  Slicer copy({}, Config::options());
+  Slicer copy({}, Config::options(), Config::factory());
   const char* c_ptr = buffer;
   c_ptr = deserialize_value_from_char_buffer(copy, c_ptr);
   BOOST_CHECK_EQUAL(serSize, c_ptr - buffer);
@@ -813,7 +814,8 @@ bool reject_backend_construction = false;
 std::unique_ptr<Gudhi::multi_persistence::Persistence_backend> transactional_test_factory(
     const Gudhi::multi_persistence::Backend_options& options) {
   if (reject_backend_construction) throw std::runtime_error("Injected backend construction failure.");
-  return Gudhi::multi_persistence::make_persistence_backend(options);
+  return Gudhi::multi_persistence::make_matrix_persistence_backend<
+      Gudhi::multi_persistence::Column_policy::UnorderedSet, Gudhi::multi_persistence::Matrix_form::RU>(options);
 }
 Multi_parameter_filtered_complex lifetime_complex(double second_birth = 1) {
   return runtime_test::complex<Flat_MFV>({{}, {}, {0, 1}}, {0, 0, 1}, {{0, 0}, {second_birth, second_birth}, {2, 2}});
@@ -824,7 +826,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   using Fil = typename Config::grade_type;
   const auto options = Config::options();
   auto escaped = [&] {
-    Slicer parent(lifetime_complex(), options);
+    Slicer parent(lifetime_complex(), options, Config::factory());
     parent.set_slice({0, 1, 2});
     parent.initialize_persistence_computation();
     return parent.clone();
@@ -834,7 +836,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   BOOST_CHECK(escaped.template get_flat_barcode<false>() == expected);
 
   auto escapedFresh = [&] {
-    Slicer parent(lifetime_complex(), options);
+    Slicer parent(lifetime_complex(), options, Config::factory());
     parent.set_slice({0, 1, 2});
     parent.initialize_persistence_computation();
     return parent.fresh_worker();
@@ -844,7 +846,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   escapedFresh.initialize_persistence_computation();
   BOOST_CHECK(escapedFresh.template get_flat_barcode<false>() == expected);
 
-  Slicer parent(lifetime_complex(), options);
+  Slicer parent(lifetime_complex(), options, Config::factory());
   parent.set_slice({0, 1, 2});
   parent.initialize_persistence_computation();
   auto retainedWorker = parent.clone();
@@ -852,7 +854,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   const auto topology = retainedSnapshot.topology_view();
   const auto grades = retainedSnapshot.grade_view();
   Slicer moved(std::move(parent));
-  moved = Slicer(lifetime_complex(0.5), options);
+  moved = Slicer(lifetime_complex(0.5), options, Config::factory());
   BOOST_CHECK(retainedWorker.template get_flat_barcode<false>() == expected);
   BOOST_CHECK_EQUAL(topology.size(), 3);
   BOOST_CHECK_EQUAL(topology.boundary(2)[0], 0);
@@ -861,10 +863,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   BOOST_CHECK_EQUAL(static_cast<const double*>(grades.values)[2], 1);
   BOOST_CHECK_EQUAL(runtime_test::values<Fil>(retainedSnapshot)[1](0, 0), 1);
 
-  Slicer copied(retainedSnapshot, options);
+  Slicer copied(retainedSnapshot, options, Config::factory());
   copied.set_slice({0, 1, 2});
   copied.initialize_persistence_computation();
-  Slicer assigned(lifetime_complex(0.5), options);
+  Slicer assigned(lifetime_complex(0.5), options, Config::factory());
   assigned = copied;
   BOOST_CHECK(!assigned.persistence_computation_is_initialized());
   BOOST_CHECK(assigned.get_slice() == copied.get_slice());
@@ -873,18 +875,18 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   assigned.initialize_persistence_computation();
   BOOST_CHECK(assigned.template get_flat_barcode<false>() == expected);
 
-  auto target = Slicer(lifetime_complex(0.5), options).fresh_worker();
+  auto target = Slicer(lifetime_complex(0.5), options, Config::factory()).fresh_worker();
   target = retainedWorker;
   target = target;
   BOOST_CHECK(target.persistence_computation_is_initialized());
   BOOST_CHECK(target.get_filtered_complex() == retainedSnapshot);
   BOOST_CHECK(target.template get_flat_barcode<false>() == expected);
-  retainedWorker = Slicer(lifetime_complex(0.5), options).fresh_worker();
+  retainedWorker = Slicer(lifetime_complex(0.5), options, Config::factory()).fresh_worker();
   BOOST_CHECK(target.template get_flat_barcode<false>() == expected);
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(initialized_clone_diverges_without_mutating_source, Config, list_of_tested_variants) {
-  Slicer parent(lifetime_complex(), Config::options());
+  Slicer parent(lifetime_complex(), Config::options(), Config::factory());
   parent.set_slice({0, 1, 2});
   parent.initialize_persistence_computation();
   const auto original = parent.template get_flat_barcode<false>();

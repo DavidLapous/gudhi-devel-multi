@@ -77,7 +77,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(mma, Config, list_of_tested_variants) {
   S s5({6, 4, 5}, {inf, 5, inf, inf, inf, 6}, numParam, 1);
 
   auto cpx = build_simple_input_complex<Fil>();
-  Slicer slicer(cpx, Config::options());
+  Slicer slicer(cpx, Config::options(), Config::factory());
 
   auto mod = multiparameter_module_approximation<T>(slicer, 1, {0, 1, 0}, {5, 8, 8});
   BOOST_CHECK_EQUAL(mod.get_number_of_parameters(), numParam);

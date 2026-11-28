@@ -9,7 +9,7 @@
 /**
  * @file grade_access.h
  * @author David Loiseaux
- * @brief Internal access and arithmetic for packed grades.
+ * @brief Internal access and arithmetic for packed grades, used by the implementation headers only.
  */
 
 #ifndef GUDHI_PACKED_GRADE_ACCESS_H_
@@ -17,11 +17,12 @@
 
 #include <gudhi/Multi_persistence/Chain_views.h>
 
-#include <cmath>
-#include <limits>
-#include <type_traits>
-#include <stdexcept>
 #include <bit>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
 
 #include <boost/multiprecision/cpp_int.hpp>
 
@@ -40,11 +41,21 @@ bool exactly_representable_as_float(Integer value) {
   return (magnitude & ((std::uint64_t{1} << discarded) - 1)) == 0;
 }
 template <class T>
-T affine_grade(Grade_view view, std::size_t cell, Chain_offset corner);
-extern template std::int32_t affine_grade<std::int32_t>(Grade_view, std::size_t, Chain_offset);
-extern template std::int64_t affine_grade<std::int64_t>(Grade_view, std::size_t, Chain_offset);
-extern template float affine_grade<float>(Grade_view, std::size_t, Chain_offset);
-extern template double affine_grade<double>(Grade_view, std::size_t, Chain_offset);
+T affine_grade(Grade_view view, std::size_t cell, Chain_offset corner) {
+  const auto ordinal = corner - view.cell_corner_offsets[cell];
+  const auto start = static_cast<const T*>(view.second_axis_starts)[cell];
+  const auto step = static_cast<const T*>(view.second_axis_steps)[cell];
+  if constexpr (std::is_integral_v<T>) {
+    const Wide_integer value = static_cast<Wide_integer>(start) + static_cast<Wide_integer>(ordinal) * step;
+    if (value <= std::numeric_limits<T>::lowest() || value >= std::numeric_limits<T>::max())
+      throw std::overflow_error("Implicit affine physical coordinate exceeds its finite scalar range.");
+    return static_cast<T>(value);
+  } else {
+    const T value = start + static_cast<T>(ordinal) * step;
+    if (!std::isfinite(value)) throw std::overflow_error("Implicit affine physical coordinate is nonfinite.");
+    return value;
+  }
+}
 }  // namespace Gudhi::multi_persistence::detail
 
 #endif  // GUDHI_PACKED_GRADE_ACCESS_H_

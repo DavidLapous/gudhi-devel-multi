@@ -170,14 +170,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_batch_persistence, Config, list_of_tested_s
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options());
+  Slicer s(cpx, Config::options(), Config::factory());
   test_slicer_batch_persistence(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_batch_persistence(wc);
   Thread_safe_slicer tss(s);
   test_slicer_batch_persistence(tss);
   auto detachedWorker = [&] {
-    Slicer owner(build_simple_input_complex<Fil>(), Config::options());
+    Slicer owner(build_simple_input_complex<Fil>(), Config::options(), Config::factory());
     return owner.fresh_worker();
   }();
   test_slicer_batch_persistence(detachedWorker);
@@ -247,12 +247,12 @@ void test_slicer_landscapes(Slicer& s) {
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_landscapes, Config, list_of_tested_slicer_variants) {
   using Fil = typename Config::grade_type;
-  Slicer slicer(build_simple_input_complex2<Fil>(), Config::options());
+  Slicer slicer(build_simple_input_complex2<Fil>(), Config::options(), Config::factory());
   test_slicer_landscapes(slicer);
   auto worker = slicer.fresh_worker();
   test_slicer_landscapes(worker);
   auto detachedWorker = [&] {
-    Slicer owner(build_simple_input_complex2<Fil>(), Config::options());
+    Slicer owner(build_simple_input_complex2<Fil>(), Config::options(), Config::factory());
     return owner.fresh_worker();
   }();
   test_slicer_landscapes(detachedWorker);

@@ -46,87 +46,13 @@
 #include <gudhi/Multi_persistence/utils.h>
 #include <gudhi/Multi_persistence/complex_helpers.h>  // vertex reconstruction moved here in #69
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
+#include <gudhi/Multi_persistence/runtime_profile.h>
+// Reexported owners: filtration-value conversions, SCC files and raw-buffer serialization.
+#include <gudhi/Multi_persistence/filtration_value_conversions.h>
+#include <gudhi/Multi_persistence/scc_io.h>
+#include <gudhi/Multi_persistence/slicer_serialization.h>
 
-namespace Gudhi::multi_filtration {
-template <class StoragePolicy, bool Co, bool Ensure1Criticality>
-class Multi_parameter_filtration_value;
-template <class T>
-class Flat_array_filtration;
-template <class T>
-class Nested_array_filtration;
-template <class T>
-class Degree_bifiltration;
-}  // namespace Gudhi::multi_filtration
 namespace Gudhi::multi_persistence {
-namespace detail {
-template <class T>
-constexpr Grade_scalar grade_scalar() {
-  if constexpr (std::is_same_v<T, std::int32_t>)
-    return Grade_scalar::Int32;
-  else if constexpr (std::is_same_v<T, std::int64_t>)
-    return Grade_scalar::Int64;
-  else if constexpr (std::is_same_v<T, float>)
-    return Grade_scalar::Float32;
-  else {
-    static_assert(std::is_same_v<T, double>, "Unsupported grade scalar.");
-    return Grade_scalar::Float64;
-  }
-}
-template <class To, class From>
-To convert_grade(From value);
-
-#define GUDHI_DECLARE_GRADE_CONVERSIONS(To)                         \
-  extern template To convert_grade<To, std::int32_t>(std::int32_t); \
-  extern template To convert_grade<To, std::int64_t>(std::int64_t); \
-  extern template To convert_grade<To, float>(float);               \
-  extern template To convert_grade<To, double>(double);
-
-GUDHI_DECLARE_GRADE_CONVERSIONS(std::int32_t)
-GUDHI_DECLARE_GRADE_CONVERSIONS(std::int64_t)
-GUDHI_DECLARE_GRADE_CONVERSIONS(float)
-GUDHI_DECLARE_GRADE_CONVERSIONS(double)
-#undef GUDHI_DECLARE_GRADE_CONVERSIONS
-}  // namespace detail
-
-// Adapters materialize numeric values only at interchange boundaries; the chain itself
-// is the single immutable packed owner, never a filtration/backend template product.
-template <class Fil>
-Multi_parameter_filtered_complex complex_from_filtration_values(std::span<const std::vector<Cell_id>> boundaries,
-                                                                std::span<const Chain_dimension> dimensions,
-                                                                const std::vector<Fil>& values);
-template <class Fil>
-Multi_parameter_filtered_complex complex_from_filtration_values(Topology_view topology, const std::vector<Fil>& values);
-template <class Fil>
-std::vector<Fil> physical_filtration_values(const Multi_parameter_filtered_complex& source);
-
-// These interchange kernels have one instantiation owner in slicer_helpers.cpp.
-#define GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Storage, OneCritical)                                           \
-  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,                                       \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
-      Topology_view,                                                                                                 \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  extern template std::vector<                                                                                       \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>     \
-  physical_filtration_values<                                                                                        \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>(    \
-      const Multi_parameter_filtered_complex&);
-
-#define GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(Scalar)                    \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, true)    \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, false)   \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Nested_array_filtration, false) \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Degree_bifiltration, false)
-
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int32_t)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int64_t)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(float)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(double)
-#undef GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS
-#undef GUDHI_DECLARE_FILTRATION_CONVERSIONS
 inline Multi_parameter_filtered_complex build_permuted_complex(const Multi_parameter_filtered_complex& source,
                                                                const std::vector<Cell_id>& order) {
   return source.permute(order).complex;
@@ -136,27 +62,6 @@ inline std::pair<Multi_parameter_filtered_complex, std::vector<Cell_id>> build_p
   auto result = source.colex();
   return {std::move(result.complex), std::move(result.new_to_old)};
 }
-Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, Grade_scalar scalar,
-                                                             Lifetime_storage storage, bool rivet = false,
-                                                             bool reverse = false, int shift_dimensions = 0);
-template <class Fil>
-Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, bool rivet = false,
-                                                             bool reverse = false, int shift_dimensions = 0) {
-  return build_complex_from_scc_file(
-      path, detail::grade_scalar<typename Fil::value_type>(),
-      Fil::ensures_1_criticality() ? Lifetime_storage::OneCritical : Lifetime_storage::MultiCritical, rivet, reverse,
-      shift_dimensions);
-}
-void write_complex_to_scc_file(const std::string& path, const Multi_parameter_filtered_complex& source, int degree = -1,
-                               bool rivet = false, bool ignore_last = false, bool strip_comments = false,
-                               bool reverse = false);
-char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source, char* start);
-const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination, const char* start);
-const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination,
-                                               std::span<const char> bytes);
-const char* deserialize_value_from_char_buffer(Slicer& destination, std::span<const char> bytes);
-std::size_t get_serialization_size_of(const Multi_parameter_filtered_complex& source);
-
 Multi_parameter_filtered_complex build_complex_from_bitmap(Grade_view vertex_values,
                                                            const std::vector<unsigned int>& shape);
 template <class Fil>
@@ -211,19 +116,36 @@ Multi_parameter_filtered_complex build_complex_from_simplex_tree(Simplex_tree<Op
   }
   return complex_from_filtration_values(boundaries, dimensions, values);
 }
+// Slicer builders: without backend arguments they use the default backend of Slicer(complex); otherwise they take
+// both the options and the typed factory compiling them, as the three-argument Slicer constructor. The former forms
+// forwarding only Backend_options are replaced by passing the matching factory, e.g.
+// build_slicer_from_scc_file<Fil>(path, rivet, reverse, shift, options, make_matrix_persistence_backend<Column, Form>).
 template <class Fil>
 Slicer build_slicer_from_scc_file(const std::string& path, bool rivet = false, bool reverse = false,
-                                  int shift_dimensions = 0, Backend_options options = {}) {
-  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions), options);
+                                  int shift_dimensions = 0) {
+  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions));
+}
+template <class Fil>
+Slicer build_slicer_from_scc_file(const std::string& path, bool rivet, bool reverse, int shift_dimensions,
+                                  Backend_options options, Backend_factory factory) {
+  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions), options, factory);
+}
+template <class Fil>
+Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vector<unsigned int>& shape) {
+  return Slicer(build_complex_from_bitmap(values, shape));
 }
 template <class Fil>
 Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vector<unsigned int>& shape,
-                                Backend_options options = {}) {
-  return Slicer(build_complex_from_bitmap(values, shape), options);
+                                Backend_options options, Backend_factory factory) {
+  return Slicer(build_complex_from_bitmap(values, shape), options, factory);
 }
 template <class Fil, class Options>
-Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree, Backend_options options = {}) {
-  return Slicer(build_complex_from_simplex_tree<Fil>(tree), options);
+Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree) {
+  return Slicer(build_complex_from_simplex_tree<Fil>(tree));
+}
+template <class Fil, class Options>
+Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree, Backend_options options, Backend_factory factory) {
+  return Slicer(build_complex_from_simplex_tree<Fil>(tree), options, factory);
 }
 namespace detail {
 template <bool indices, class U, class Worker, class Initialize>
@@ -285,5 +207,69 @@ auto persistence_on_slices(Worker& source, const Slices& slices, bool ignore_inf
       source, [&](auto& worker, std::size_t i) { worker.set_slice(slices[i]); }, slices.size(), ignore_infinite);
 }
 }  // namespace Gudhi::multi_persistence
+
+#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
+#include <gudhi/Bitmap_cubical_complex.h>
+
+namespace Gudhi::multi_persistence {
+GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+build_complex_from_bitmap(Grade_view input, const std::vector<unsigned int>& shape) {
+  if (shape.empty() || input.cell_count == 0) return {};
+  if (input.encoding != Grade_encoding::Physical || input.storage != Lifetime_storage::OneCritical)
+    throw std::invalid_argument("Bitmap requires physical one-critical vertex values.");
+  std::size_t vertex_count = 1;
+  std::size_t total_cells = 1;
+  for (auto width : shape) {
+    if (width == 0 || vertex_count > std::numeric_limits<std::size_t>::max() / width)
+      throw std::invalid_argument("Bitmap shape has zero or overflowing extent.");
+    vertex_count *= width;
+    const auto extent = std::uint64_t{2} * width - 1;
+    if (extent > std::numeric_limits<Cell_id>::max() || total_cells > std::numeric_limits<Cell_id>::max() / extent)
+      throw std::overflow_error("Bitmap cell count exceeds uint32.");
+    total_cells *= extent;
+  }
+  if (vertex_count != input.cell_count ||
+      (input.num_parameters && input.cell_count > std::numeric_limits<std::size_t>::max() / input.num_parameters) ||
+      input.value_count != input.cell_count * input.num_parameters || (input.value_count && !input.values))
+    throw std::invalid_argument("Bitmap shape and physical vertex payload disagree.");
+  auto build = [&]<class Scalar>() {
+    using Base = Gudhi::cubical_complex::Bitmap_cubical_complex_base<char>;
+    using Bitmap = Gudhi::cubical_complex::Bitmap_cubical_complex<Base>;
+    Bitmap cub(shape, std::vector<char>(input.cell_count), false);
+    std::vector<Chain_dimension> dimensions(cub.num_simplices());
+    std::vector<std::vector<Cell_id>> boundaries(cub.num_simplices());
+    Cell_id cell = 0;
+    for (std::size_t degree = 0; degree <= shape.size(); ++degree)
+      for (auto simplex : cub.skeleton_simplex_range(degree)) {
+        cub.assign_key(simplex, cell);
+        dimensions[cell] = degree;
+        for (auto face : cub.boundary_simplex_range(simplex)) boundaries[cell].push_back(cub.key(face));
+        std::sort(boundaries[cell].begin(), boundaries[cell].end());
+        ++cell;
+      }
+    const auto vertices = get_vertices_from_ordered_boundaries<Cell_id>(boundaries, dimensions);
+    const auto* source = static_cast<const Scalar*>(input.values);
+    std::vector<std::vector<Scalar>> values(
+        cub.num_simplices(), std::vector<Scalar>(input.num_parameters, multi_filtration::detail::MF_T_m_inf<Scalar>));
+    for (Cell_id i = 0; i < values.size(); ++i)
+      for (auto vertex : vertices[i])
+        for (std::size_t p = 0; p < input.num_parameters; ++p)
+          values[i][p] = std::max(values[i][p], source[vertex * input.num_parameters + p]);
+    return Multi_parameter_filtered_complex(boundaries, dimensions, values);
+  };
+  switch (input.scalar) {
+    case Grade_scalar::Int32:
+      return build.template operator()<std::int32_t>();
+    case Grade_scalar::Int64:
+      return build.template operator()<std::int64_t>();
+    case Grade_scalar::Float32:
+      return build.template operator()<float>();
+    case Grade_scalar::Float64:
+      return build.template operator()<double>();
+  }
+  throw std::invalid_argument("Invalid bitmap scalar type.");
+}
+}  // namespace Gudhi::multi_persistence
+#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MP_SLICER_HELPERS_H_

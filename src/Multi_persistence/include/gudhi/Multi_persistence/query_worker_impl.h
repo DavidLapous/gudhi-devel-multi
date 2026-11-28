@@ -10,53 +10,70 @@
  */
 
 /**
- * @file query_worker.cpp
+ * @file query_worker_impl.h
  * @author David Loiseaux
- * @brief Implementation of the native slice query worker.
+ * @brief Owner of the native slice query worker and of the slicer facade, see gudhi/Thread_safe_slicer.h and
+ * gudhi/Slicer.h. Included by gudhi/Slicer.h in the header-only profile and by the runtime owner in the compiled
+ * profile. Of the persistence backends, only the default factory of `Slicer(complex)` is compiled here.
  */
 
-#include <gudhi/Slicer.h>
+#ifndef GUDHI_MULTI_PERSISTENCE_QUERY_WORKER_IMPL_H_
+#define GUDHI_MULTI_PERSISTENCE_QUERY_WORKER_IMPL_H_
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <ostream>
 #include <stdexcept>
 
+#include <gudhi/Slicer.h>
+#include <gudhi/Multi_persistence/Persistence_backend_matrix.h>
+
 namespace Gudhi::multi_persistence {
-namespace {
-std::atomic<std::uint64_t> next_query_id{1};
-std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory, const Backend_options& options) {
+namespace detail::query_worker {
+// Query identifiers. Header-only: unique within one linked image. Compiled: owned by the runtime owner.
+GUDHI_MULTI_PERSISTENCE_INLINE std::uint64_t next_query_id() {
+  static std::atomic<std::uint64_t> next{1};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
+GUDHI_MULTI_PERSISTENCE_INLINE std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory,
+                                                                                      const Backend_options& options) {
   if (!factory) throw std::invalid_argument("Persistence backend factory must not be null.");
   auto backend = factory(options);
   if (!backend) throw std::logic_error("Persistence backend factory returned no algorithm.");
   return backend;
 }
-bool legacy_ignore_infinite(const Backend_options& options, bool requested) {
+GUDHI_MULTI_PERSISTENCE_INLINE bool legacy_ignore_infinite(const Backend_options& options, bool requested) {
   return requested &&
          !(options.kind == Backend_kind::Graph || (options.kind == Backend_kind::Matrix && options.vineyard));
 }
-const Multi_parameter_filtered_complex& empty_complex() {
+GUDHI_MULTI_PERSISTENCE_INLINE const Multi_parameter_filtered_complex& empty_complex() {
   static const Multi_parameter_filtered_complex empty;
   return empty;
 }
-}  // namespace
+}  // namespace detail::query_worker
 
-Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options options, Backend_factory factory)
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(Complex complex)
+    : Thread_safe_slicer(std::move(complex), Backend_options{},
+                         make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options options,
+                                                                      Backend_factory factory)
     : complex_(std::move(complex)),
       options_(options),
       factory_(factory),
       slice_(complex_.num_cells()),
-      persistence_(construct_backend(factory_, options_)) {}
-Thread_safe_slicer::Thread_safe_slicer(Complex complex, const std::vector<double>& slice, Backend_options options,
-                                       Backend_factory factory)
+      persistence_(detail::query_worker::construct_backend(factory_, options_)) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(Complex complex, const std::vector<double>& slice,
+                                                                      Backend_options options, Backend_factory factory)
     : complex_(std::move(complex)),
       options_(options),
       factory_(factory),
       slice_(slice),
-      persistence_(construct_backend(factory_, options_)) {}
-Thread_safe_slicer::Thread_safe_slicer(const Slicer& source) : Thread_safe_slicer(source.default_worker()) {}
-Thread_safe_slicer::Thread_safe_slicer(const Thread_safe_slicer& other)
+      persistence_(detail::query_worker::construct_backend(factory_, options_)) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(const Slicer& source)
+    : Thread_safe_slicer(source.default_worker()) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(const Thread_safe_slicer& other)
     : complex_(other.complex_),
       options_(other.options_),
       factory_(other.factory_),
@@ -64,7 +81,7 @@ Thread_safe_slicer::Thread_safe_slicer(const Thread_safe_slicer& other)
       active_basis_(other.active_basis_),
       persistence_(other.persistence_ ? other.persistence_->clone() : nullptr),
       query_id_(other.query_id_) {}
-Thread_safe_slicer::Thread_safe_slicer(Thread_safe_slicer&& other) noexcept
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Thread_safe_slicer(Thread_safe_slicer&& other) noexcept
     : complex_(other.complex_),
       options_(other.options_),
       factory_(other.factory_),
@@ -72,12 +89,12 @@ Thread_safe_slicer::Thread_safe_slicer(Thread_safe_slicer&& other) noexcept
       active_basis_(std::move(other.active_basis_)),
       persistence_(std::move(other.persistence_)),
       query_id_(std::exchange(other.query_id_, 0)) {
-  other.complex_ = empty_complex();
+  other.complex_ = detail::query_worker::empty_complex();
   other.slice_.clear();
   other.active_basis_.clear();
 }
-Thread_safe_slicer::~Thread_safe_slicer() = default;
-void Thread_safe_slicer::swap(Thread_safe_slicer& other) noexcept {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::~Thread_safe_slicer() = default;
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::swap(Thread_safe_slicer& other) noexcept {
   using std::swap;
   swap(complex_, other.complex_);
   swap(options_, other.options_);
@@ -87,44 +104,46 @@ void Thread_safe_slicer::swap(Thread_safe_slicer& other) noexcept {
   persistence_.swap(other.persistence_);
   swap(query_id_, other.query_id_);
 }
-Thread_safe_slicer& Thread_safe_slicer::operator=(const Thread_safe_slicer& other) {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer& Thread_safe_slicer::operator=(const Thread_safe_slicer& other) {
   if (this != &other) {
     Thread_safe_slicer replacement(other);
     swap(replacement);
   }
   return *this;
 }
-Thread_safe_slicer& Thread_safe_slicer::operator=(Thread_safe_slicer&& other) noexcept {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer& Thread_safe_slicer::operator=(Thread_safe_slicer&& other) noexcept {
   if (this != &other) {
     Thread_safe_slicer replacement(std::move(other));
     swap(replacement);
   }
   return *this;
 }
-Thread_safe_slicer Thread_safe_slicer::clone() const { return Thread_safe_slicer(*this); }
-Thread_safe_slicer Thread_safe_slicer::fresh() const {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer Thread_safe_slicer::clone() const {
+  return Thread_safe_slicer(*this);
+}
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer Thread_safe_slicer::fresh() const {
   return Thread_safe_slicer(complex_, slice_, options_, factory_);
 }
-Thread_safe_slicer::Dimension Thread_safe_slicer::get_dimension(Index cell) const {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Dimension Thread_safe_slicer::get_dimension(Index cell) const {
   const auto dimensions = get_dimensions();
   if (cell >= dimensions.size()) throw std::out_of_range("Cell ID is outside the stored basis.");
   return dimensions[cell];
 }
-const Persistence_backend& Thread_safe_slicer::get_persistence_algorithm() const {
+GUDHI_MULTI_PERSISTENCE_INLINE const Persistence_backend& Thread_safe_slicer::get_persistence_algorithm() const {
   if (!persistence_) throw std::logic_error("Query worker has been moved from.");
   return *persistence_;
 }
-const std::vector<Cell_id>& Thread_safe_slicer::get_current_order() const {
+GUDHI_MULTI_PERSISTENCE_INLINE const std::vector<Cell_id>& Thread_safe_slicer::get_current_order() const {
   if (!persistence_) {
     static const std::vector<Cell_id> empty;
     return empty;
   }
   return get_persistence_algorithm().current_order();
 }
-bool Thread_safe_slicer::persistence_computation_is_initialized() const noexcept {
+GUDHI_MULTI_PERSISTENCE_INLINE bool Thread_safe_slicer::persistence_computation_is_initialized() const noexcept {
   return persistence_ && persistence_->initialized();
 }
-std::string Thread_safe_slicer::backend() const {
+GUDHI_MULTI_PERSISTENCE_INLINE std::string Thread_safe_slicer::backend() const {
   switch (options_.kind) {
     case Backend_kind::Matrix:
       return "matrix";
@@ -135,24 +154,25 @@ std::string Thread_safe_slicer::backend() const {
   }
   throw std::logic_error("Unknown persistence backend kind.");
 }
-Box<double> Thread_safe_slicer::get_bounding_box() const {
+GUDHI_MULTI_PERSISTENCE_INLINE Box<double> Thread_safe_slicer::get_bounding_box() const {
   if (!get_number_of_parameters() || !get_number_of_cycle_generators()) return {};
   std::vector<double> lower(get_number_of_parameters()), upper(get_number_of_parameters());
   bounding_box(complex_, lower, upper);
   return {std::move(lower), std::move(upper)};
 }
-void Thread_safe_slicer::set_slice(std::span<const double> values) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::set_slice(std::span<const double> values) {
   if (values.size() != slice_.size()) throw std::invalid_argument("Slice size must equal the stored cell count.");
   std::copy(values.begin(), values.end(), slice_.begin());
 }
-void Thread_safe_slicer::push_to(std::span<const double> base, std::span<const double> direction) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::push_to(std::span<const double> base,
+                                                                std::span<const double> direction) {
   project_to_line(complex_, base, direction, slice_);
 }
-void Thread_safe_slicer::require_initialized() const {
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::require_initialized() const {
   if (!persistence_computation_is_initialized())
     throw std::logic_error("Persistence must be initialized before this operation.");
 }
-bool Thread_safe_slicer::same_active_basis(bool ignore_infinite) const {
+GUDHI_MULTI_PERSISTENCE_INLINE bool Thread_safe_slicer::same_active_basis(bool ignore_infinite) const {
   if (!persistence_computation_is_initialized() || active_basis_.size() != slice_.size()) return false;
   for (std::size_t cell = 0; cell < slice_.size(); ++cell) {
     const bool active = !complex_.has_empty_lifetime(static_cast<Cell_id>(cell)) &&
@@ -161,24 +181,25 @@ bool Thread_safe_slicer::same_active_basis(bool ignore_infinite) const {
   }
   return true;
 }
-void Thread_safe_slicer::record_active_basis() {
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::record_active_basis() {
   // Only vineyard lifecycles compare active bases; order validation and query IDs are mode-independent.
   if (options_.vineyard) active_basis_.assign(slice_.size(), 0);
   for (Cell_id cell : persistence_->current_order()) {
     if (cell >= slice_.size()) throw std::logic_error("Backend returned a cell outside its snapshot.");
     if (options_.vineyard) active_basis_[cell] = 1;
   }
-  query_id_ = next_query_id.fetch_add(1, std::memory_order_relaxed);
+  query_id_ = detail::query_worker::next_query_id();
 }
-void Thread_safe_slicer::initialize_persistence_computation(bool ignore_infinite) {
-  auto replacement = construct_backend(factory_, options_);
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::initialize_persistence_computation(bool ignore_infinite) {
+  auto replacement = detail::query_worker::construct_backend(factory_, options_);
   replacement->initialize(complex_.topology_view(), slice_, ignore_infinite, complex_.present_cells());
   persistence_ = std::move(replacement);
   record_active_basis();
 }
-void Thread_safe_slicer::update_persistence_computation(bool ignore_infinite) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Thread_safe_slicer::update_persistence_computation(bool ignore_infinite) {
   require_initialized();
-  if (options_.vineyard && !same_active_basis(legacy_ignore_infinite(options_, ignore_infinite))) {
+  if (options_.vineyard &&
+      !same_active_basis(detail::query_worker::legacy_ignore_infinite(options_, ignore_infinite))) {
     // This is an explicit activity transition on the same provider, not fallback.
     initialize_persistence_computation(ignore_infinite);
     return;
@@ -186,7 +207,8 @@ void Thread_safe_slicer::update_persistence_computation(bool ignore_infinite) {
   persistence_->update(slice_, ignore_infinite, complex_.present_cells());
   record_active_basis();
 }
-Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order, std::span<const Slice_rank> groups) {
+GUDHI_MULTI_PERSISTENCE_INLINE Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order,
+                                                                            std::span<const Slice_rank> groups) {
   if (order.size() != groups.size()) throw std::invalid_argument("Equality groups must match the active order.");
   bool same_basis =
       options_.vineyard && persistence_computation_is_initialized() && order.size() == get_current_order().size();
@@ -196,7 +218,7 @@ Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order, std
     if (same_basis && (active_basis_.size() != slice_.size() || !active_basis_[cell])) same_basis = false;
   }
   if (!persistence_ || (options_.vineyard && !same_basis)) {
-    auto replacement = construct_backend(factory_, options_);
+    auto replacement = detail::query_worker::construct_backend(factory_, options_);
     replacement->reduce(complex_.topology_view(), {order, groups});
     persistence_ = std::move(replacement);
   } else {
@@ -207,14 +229,14 @@ Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order, std
   record_active_basis();
   return pairs();
 }
-Persistence_pairs Thread_safe_slicer::reduce_values(std::span<const double> arrivals) {
+GUDHI_MULTI_PERSISTENCE_INLINE Persistence_pairs Thread_safe_slicer::reduce_values(std::span<const double> arrivals) {
   set_slice(arrivals);
   for (std::size_t cell = 0; cell < slice_.size(); ++cell)
     if (slice_[cell] != std::numeric_limits<double>::infinity() &&
         complex_.has_empty_lifetime(static_cast<Cell_id>(cell)))
       throw std::invalid_argument("An empty lifetime cannot be active.");
   if (!persistence_ || (options_.vineyard && !same_active_basis(true))) {
-    auto replacement = construct_backend(factory_, options_);
+    auto replacement = detail::query_worker::construct_backend(factory_, options_);
     replacement->reduce_values(complex_.topology_view(), slice_);
     persistence_ = std::move(replacement);
   } else {
@@ -223,11 +245,11 @@ Persistence_pairs Thread_safe_slicer::reduce_values(std::span<const double> arri
   record_active_basis();
   return pairs();
 }
-const std::vector<Endpoint_pair>& Thread_safe_slicer::endpoint_pairs() {
+GUDHI_MULTI_PERSISTENCE_INLINE const std::vector<Endpoint_pair>& Thread_safe_slicer::endpoint_pairs() {
   require_initialized();
   return persistence_->pairs();
 }
-Persistence_pairs Thread_safe_slicer::pairs() {
+GUDHI_MULTI_PERSISTENCE_INLINE Persistence_pairs Thread_safe_slicer::pairs() {
   const auto& endpoints = endpoint_pairs();
   Persistence_pairs output;
   output.query_id = query_id_;
@@ -247,16 +269,18 @@ Persistence_pairs Thread_safe_slicer::pairs() {
   }
   return output;
 }
-std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::representative_cycles(bool update,
-                                                                                 std::optional<Dimension> degree) {
+GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::representative_cycles(
+    bool update, std::optional<Dimension> degree) {
   require_initialized();
   return persistence_->representative_cycles(update, degree);
 }
-Thread_safe_slicer::Cycle Thread_safe_slicer::representative_cycle(std::uint64_t bar_id, bool update) {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Cycle Thread_safe_slicer::representative_cycle(std::uint64_t bar_id,
+                                                                                                  bool update) {
   require_initialized();
   return persistence_->representative_cycle(bar_id, update);
 }
-std::vector<std::vector<Thread_safe_slicer::Cycle>> Thread_safe_slicer::get_representative_cycles(bool update) {
+GUDHI_MULTI_PERSISTENCE_INLINE std::vector<std::vector<Thread_safe_slicer::Cycle>>
+Thread_safe_slicer::get_representative_cycles(bool update) {
   auto cycles = representative_cycles(update);
   const auto& endpoints = endpoint_pairs();
   if (cycles.size() != endpoints.size()) throw std::logic_error("Representative cycles do not match barcode slots.");
@@ -269,11 +293,12 @@ std::vector<std::vector<Thread_safe_slicer::Cycle>> Thread_safe_slicer::get_repr
   }
   return output;
 }
-std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_representative_cycles_in_dim(Dimension degree,
-                                                                                            bool update) {
+GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Thread_safe_slicer::Cycle>
+Thread_safe_slicer::get_representative_cycles_in_dim(Dimension degree, bool update) {
   return representative_cycles(update, degree);
 }
-Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(Dimension degree, bool update) {
+GUDHI_MULTI_PERSISTENCE_INLINE Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(Dimension degree,
+                                                                                                       bool update) {
   require_initialized();
   if (!persistence_->has_representatives())
     throw std::logic_error("This persistence backend does not provide representative cycles.");
@@ -293,8 +318,8 @@ Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(Dimensio
   }
   return best ? representative_cycle(best->bar_id, update) : Cycle{};
 }
-std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_persistent_cycles(Dimension degree, Index count,
-                                                                                        bool update) {
+GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_persistent_cycles(
+    Dimension degree, Index count, bool update) {
   require_initialized();
   if (!persistence_->has_representatives())
     throw std::logic_error("This persistence backend does not provide representative cycles.");
@@ -327,43 +352,47 @@ std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_persistent
   return output;
 }
 
-Slicer::Slicer(Complex complex, Backend_options options, Backend_factory factory)
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer::Slicer(Complex complex) : worker_(std::move(complex)) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer::Slicer(Complex complex, Backend_options options, Backend_factory factory)
     : worker_(std::move(complex), options, factory) {}
-Slicer::Slicer(const Slicer& other) : worker_(other.worker_.fresh()) {}
-Slicer::Slicer(Slicer&& other) noexcept = default;
-Slicer::~Slicer() = default;
-void Slicer::swap(Slicer& other) noexcept { worker_.swap(other.worker_); }
-Slicer& Slicer::operator=(const Slicer& other) {
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer::Slicer(const Slicer& other) : worker_(other.worker_.fresh()) {}
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer::Slicer(Slicer&& other) noexcept = default;
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer::~Slicer() = default;
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::swap(Slicer& other) noexcept { worker_.swap(other.worker_); }
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer& Slicer::operator=(const Slicer& other) {
   if (this != &other) {
     Slicer replacement(other);
     swap(replacement);
   }
   return *this;
 }
-Slicer& Slicer::operator=(Slicer&& other) noexcept {
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer& Slicer::operator=(Slicer&& other) noexcept {
   if (this != &other) {
     Slicer replacement(std::move(other));
     swap(replacement);
   }
   return *this;
 }
-void Slicer::replace_complex(Complex replacement) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::replace_complex(Complex replacement) {
   Thread_safe_slicer worker(std::move(replacement), backend_options(), backend_factory());
   worker_.swap(worker);
 }
-Chain_edit_result Slicer::prune_above_dimension(Dimension max_dimension) {
+GUDHI_MULTI_PERSISTENCE_INLINE Chain_edit_result Slicer::prune_above_dimension(Dimension max_dimension) {
   auto edit = get_filtered_complex().prune(max_dimension);
   replace_complex(edit.complex);
   return edit;
 }
-void Slicer::coarsen_on_grid(const std::vector<std::vector<double>>& grid, bool coordinate) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::coarsen_on_grid(const std::vector<std::vector<double>>& grid,
+                                                            bool coordinate) {
   replace_complex(get_filtered_complex().coarsen(grid, coordinate));
 }
-void Slicer::coarsen_on_grid(std::span<const Numeric_axis_view> grid, bool coordinate) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::coarsen_on_grid(std::span<const Numeric_axis_view> grid, bool coordinate) {
   replace_complex(get_filtered_complex().coarsen(grid, coordinate));
 }
-void Slicer::make_filtration_non_decreasing() { replace_complex(get_filtered_complex().nondecreasing()); }
-void Slicer::normalize_filtration_values(const Box<double>& box) {
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::make_filtration_non_decreasing() {
+  replace_complex(get_filtered_complex().nondecreasing());
+}
+GUDHI_MULTI_PERSISTENCE_INLINE void Slicer::normalize_filtration_values(const Box<double>& box) {
   const std::size_t parameters = get_number_of_parameters();
   if (!parameters || !get_number_of_cycle_generators()) return;
   Box<double> bounds = box;
@@ -385,9 +414,24 @@ void Slicer::normalize_filtration_values(const Box<double>& box) {
   }
   replace_complex(get_filtered_complex().normalize(bounds.get_lower_corner(), scale));
 }
-std::ostream& operator<<(std::ostream& stream, const Slicer& source) {
+GUDHI_MULTI_PERSISTENCE_INLINE std::ostream& operator<<(std::ostream& stream, const Slicer& source) {
   return stream << "Slicer(cells=" << source.get_number_of_cycle_generators()
                 << ", parameters=" << source.get_number_of_parameters()
                 << ", initialized=" << source.persistence_computation_is_initialized() << ')';
 }
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer build_permuted_slicer(const Slicer& source, const std::vector<Cell_id>& order) {
+  return Slicer(source.get_filtered_complex().permute(order).complex, source.backend_options(),
+                source.backend_factory());
+}
+GUDHI_MULTI_PERSISTENCE_INLINE std::pair<Slicer, std::vector<Cell_id>> build_permuted_slicer(const Slicer& source) {
+  auto result = source.get_filtered_complex().colex();
+  return {Slicer(std::move(result.complex), source.backend_options(), source.backend_factory()),
+          std::move(result.new_to_old)};
+}
+GUDHI_MULTI_PERSISTENCE_INLINE Slicer build_slicer_coarsen_on_grid(const Slicer& source,
+                                                                   const std::vector<std::vector<double>>& grid) {
+  return Slicer(source.get_filtered_complex().coarsen(grid), source.backend_options(), source.backend_factory());
+}
 }  // namespace Gudhi::multi_persistence
+
+#endif  // GUDHI_MULTI_PERSISTENCE_QUERY_WORKER_IMPL_H_

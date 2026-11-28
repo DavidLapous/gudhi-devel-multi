@@ -62,6 +62,15 @@ struct Persistence_pairs {
  *
  * Use one worker per concurrent query. The bundled backends keep mutable query state private to each worker;
  * custom backends must do the same. Serialize queries on the same worker, including barcode and cycle calls.
+ *
+ * A worker constructed from a complex alone (or default constructed) uses the default @ref Backend_options and
+ * `make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>`: an RU matrix with unordered-set
+ * columns and no vineyard updates, the only backend such a program compiles. Any other backend is selected
+ * explicitly with `Thread_safe_slicer(complex, options, factory)`, where the factory is a typed factory compiling
+ * the variant that the options describe (`make_matrix_persistence_backend<Column, Form>`,
+ * `make_vineyard_persistence_backend<Column, Form>` or `make_cohomology_persistence_backend`) or a downstream
+ * provider. The former form `Thread_safe_slicer(complex, options)`, which selected one of all bundled variants at
+ * run time, no longer exists; pass the matching typed factory as third argument instead.
  */
 class Thread_safe_slicer {
  public:
@@ -82,8 +91,8 @@ class Thread_safe_slicer {
   template <typename Value = double>
   using Multi_dimensional_flat_barcode = std::vector<Flat_barcode<Value>>;
 
-  explicit Thread_safe_slicer(Complex complex = {}, Backend_options options = {},
-                              Backend_factory factory = make_persistence_backend);
+  explicit Thread_safe_slicer(Complex complex = {});
+  explicit Thread_safe_slicer(Complex complex, Backend_options options, Backend_factory factory);
   explicit Thread_safe_slicer(const Slicer& source);
   Thread_safe_slicer(const Thread_safe_slicer& other);
   Thread_safe_slicer(Thread_safe_slicer&& other) noexcept;
@@ -261,5 +270,8 @@ class Thread_safe_slicer {
   std::uint64_t query_id_ = 0;
 };
 }  // namespace Gudhi::multi_persistence
+
+// The worker and the slicer facade share one implementation owner, reached from either header.
+#include <gudhi/Slicer.h>
 
 #endif  // GUDHI_MP_THREAD_SAFE_SLICER_H_INCLUDED

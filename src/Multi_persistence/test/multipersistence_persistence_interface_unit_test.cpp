@@ -18,6 +18,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <gudhi/Multi_persistence/Persistence_backend.h>
+#include <gudhi/Multi_persistence/Persistence_backend_matrix.h>
+#include <gudhi/Multi_persistence/Persistence_backend_vineyard.h>
 #include <gudhi/Multi_persistence/Persistence_interface_cohomology.h>
 
 using namespace Gudhi::multi_persistence;
@@ -39,17 +41,33 @@ struct Topology_fixture {
   Topology_view view() const { return {offsets, faces, dimensions}; }
 };
 
-std::vector<Backend_options> variants() {
-  std::vector<Backend_options> result;
-  for (auto column : {Column_policy::UnorderedSet, Column_policy::Vector, Column_policy::IntrusiveSet}) {
-    for (auto form : {Matrix_form::R, Matrix_form::RU, Matrix_form::Chain}) {
-      result.push_back({Backend_kind::Matrix, form, column, false});
-      if (form != Matrix_form::R) result.push_back({Backend_kind::Matrix, form, column, true});
-    }
-  }
-  result.push_back({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::UnorderedSet, false});
+// Every bundled variant, each paired with the typed factory compiling exactly that variant.
+struct Variant : Backend_options {
+  Backend_factory factory;
+};
+template <Column_policy Column>
+void add_matrix_variants(std::vector<Variant>& result) {
+  result.push_back(
+      {{Backend_kind::Matrix, Matrix_form::R, Column, false}, make_matrix_persistence_backend<Column, Matrix_form::R>});
+  result.push_back({{Backend_kind::Matrix, Matrix_form::RU, Column, false},
+                    make_matrix_persistence_backend<Column, Matrix_form::RU>});
+  result.push_back({{Backend_kind::Matrix, Matrix_form::RU, Column, true},
+                    make_vineyard_persistence_backend<Column, Matrix_form::RU>});
+  result.push_back({{Backend_kind::Matrix, Matrix_form::Chain, Column, false},
+                    make_matrix_persistence_backend<Column, Matrix_form::Chain>});
+  result.push_back({{Backend_kind::Matrix, Matrix_form::Chain, Column, true},
+                    make_vineyard_persistence_backend<Column, Matrix_form::Chain>});
+}
+std::vector<Variant> variants() {
+  std::vector<Variant> result;
+  add_matrix_variants<Column_policy::UnorderedSet>(result);
+  add_matrix_variants<Column_policy::Vector>(result);
+  add_matrix_variants<Column_policy::IntrusiveSet>(result);
+  result.push_back({{Backend_kind::Cohomology, Matrix_form::RU, Column_policy::UnorderedSet, false},
+                    make_cohomology_persistence_backend});
   return result;
 }
+std::unique_ptr<Persistence_backend> make_backend(const Variant& variant) { return variant.factory(variant); }
 
 using Pair_key = std::tuple<Cell_id, Cell_id, bool, Chain_dimension>;
 std::vector<Pair_key> pair_keys(const std::vector<Endpoint_pair>& pairs) {
@@ -79,7 +97,7 @@ BOOST_AUTO_TEST_CASE(all_bundled_algorithms_and_initialized_clones) {
                                  {4, 6, false, 0},      {5, 8, false, 0},  {7, missing, true, 1}, {9, 13, false, 1}};
   std::sort(expected.begin(), expected.end());
   for (const auto& options : variants()) {
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     BOOST_CHECK(!backend->initialized());
     BOOST_CHECK(!backend->clone()->initialized());
     BOOST_CHECK_THROW(backend->update(values, false), std::logic_error);
@@ -120,7 +138,7 @@ BOOST_AUTO_TEST_CASE(vineyard_slots_strict_ties_and_divergent_clones) {
   const std::vector<double> initial{0, 1}, crossing{1, 0}, tied{0, 0};
   for (auto options : variants()) {
     if (!options.vineyard) continue;
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     backend->initialize(topology.view(), initial, false);
     const auto before = backend->pairs();
     auto clone = backend->clone();
@@ -148,7 +166,7 @@ BOOST_AUTO_TEST_CASE(prepared_orders_sparse_degrees_and_lifecycle_admission) {
                                        {1, 2, false, 1000000000},
                                        {3, std::numeric_limits<Cell_id>::max(), true, 2000000000}};
   for (const auto& options : variants()) {
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     backend->reduce(topology.view(), {order, groups});
     BOOST_CHECK(pair_keys(backend->pairs()) == expected);
     if (backend->has_representatives()) {
@@ -166,7 +184,7 @@ BOOST_AUTO_TEST_CASE(prepared_orders_sparse_degrees_and_lifecycle_admission) {
     const std::vector<Cell_id> subset{0, 1, 2}, subset_groups{0, 0, 1};
     if (options.vineyard) {
       BOOST_CHECK_THROW(backend->reduce(topology.view(), {subset, subset_groups}), std::invalid_argument);
-      auto fresh = make_persistence_backend(options);
+      auto fresh = make_backend(options);
       fresh->reduce(topology.view(), {subset, subset_groups});
       BOOST_CHECK_EQUAL(fresh->pairs().size(), 2);
     } else {
@@ -211,7 +229,7 @@ BOOST_AUTO_TEST_CASE(empty_infinities_and_explicit_capability_errors) {
   Topology_fixture empty{{}, {}}, vertex{{{}}, {0}};
   const std::vector<double> no_values{}, infinite{std::numeric_limits<double>::infinity()};
   for (const auto& options : variants()) {
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     backend->initialize(empty.view(), no_values, true);
     BOOST_CHECK(backend->initialized());
     BOOST_CHECK(backend->pairs().empty());
@@ -223,11 +241,15 @@ BOOST_AUTO_TEST_CASE(empty_infinities_and_explicit_capability_errors) {
     BOOST_CHECK_THROW(backend->update(nan, false), std::invalid_argument);
     BOOST_CHECK_THROW(backend->update(no_values, false), std::invalid_argument);
   }
-  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Graph}), std::invalid_argument);
-  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true}),
+  BOOST_CHECK_THROW(
+      (make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>({Backend_kind::Graph})),
+      std::invalid_argument);
+  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::R>(
+                        {Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true})),
                     std::invalid_argument);
-  BOOST_CHECK_THROW(make_persistence_backend({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, true}),
-                    std::invalid_argument);
+  BOOST_CHECK_THROW(
+      make_cohomology_persistence_backend({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, true}),
+      std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transition) {
@@ -239,7 +261,7 @@ BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transi
   const std::vector<double> changed{-infinity, 0, 0, 0, 2};
   const std::vector<Cell_id> active{0, 2, 3, 4}, groups{0, 1, 2, 3};
   for (const auto& options : variants()) {
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     backend->reduce_values(topology.view(), initial);
     BOOST_CHECK(backend->current_order() == active);
     const auto before = backend->pairs();
@@ -256,7 +278,7 @@ BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transi
     BOOST_CHECK(pair_keys(clone->pairs()) == pair_keys(before));
     clone->reduce_values(topology.view(), initial);
     if (options.vineyard) {
-      auto prepared = make_persistence_backend(options);
+      auto prepared = make_backend(options);
       prepared->reduce(topology.view(), {active, groups});
       prepared->reduce_values(topology.view(), crossing);
       prepared->reduce_values(topology.view(), tied);
@@ -264,7 +286,7 @@ BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transi
       const auto retained = prepared->pairs();
       BOOST_CHECK_THROW(prepared->reduce_values(topology.view(), changed), std::invalid_argument);
       BOOST_CHECK(pair_keys(prepared->pairs()) == pair_keys(retained));
-      auto fresh = make_persistence_backend(options);
+      auto fresh = make_backend(options);
       fresh->reduce_values(topology.view(), changed);
       BOOST_CHECK_EQUAL(fresh->current_order().size(), topology.dimensions.size());
     } else {
@@ -280,11 +302,11 @@ BOOST_AUTO_TEST_CASE(nonzero_adjacent_differential_composition_is_rejected) {
   const std::vector<Cell_id> order{0, 1, 2, 3};
   const std::vector<Slice_rank> groups{0, 0, 1, 2};
   for (const auto& options : variants()) {
-    auto initialized = make_persistence_backend(options);
+    auto initialized = make_backend(options);
     BOOST_CHECK_THROW(initialized->initialize(invalid.view(), arrivals, false), std::invalid_argument);
-    auto scalar = make_persistence_backend(options);
+    auto scalar = make_backend(options);
     BOOST_CHECK_THROW(scalar->reduce_values(invalid.view(), arrivals), std::invalid_argument);
-    auto prepared = make_persistence_backend(options);
+    auto prepared = make_backend(options);
     BOOST_CHECK_THROW(prepared->reduce(invalid.view(), {order, groups}), std::invalid_argument);
   }
 }
@@ -299,7 +321,7 @@ BOOST_AUTO_TEST_CASE(present_mask_excludes_empty_lifetimes_without_conflating_in
   const std::vector<double> edge_values{0, 0, 1};
   const std::vector<std::uint8_t> missing_face{0, 1, 1}, absent_edge{0, 1, 0};
   for (const auto& options : variants()) {
-    auto backend = make_persistence_backend(options);
+    auto backend = make_backend(options);
     backend->initialize(vertices.view(), initial, false, present);
     BOOST_CHECK(backend->current_order() == std::vector<Cell_id>({1, 2, 3}));
     BOOST_CHECK_EQUAL(backend->pairs().size(), 3);
@@ -317,7 +339,7 @@ BOOST_AUTO_TEST_CASE(present_mask_excludes_empty_lifetimes_without_conflating_in
     BOOST_CHECK_EQUAL(backend->pairs().size(), options.vineyard ? 3 : 2);
     backend->initialize(vertices.view(), initial, false);
     BOOST_CHECK_EQUAL(backend->pairs().size(), 4);
-    auto closure = make_persistence_backend(options);
+    auto closure = make_backend(options);
     BOOST_CHECK_THROW(closure->initialize(edge.view(), edge_values, false, missing_face), std::invalid_argument);
     closure->initialize(edge.view(), edge_values, false, absent_edge);
     BOOST_CHECK(closure->current_order() == std::vector<Cell_id>({1}));
