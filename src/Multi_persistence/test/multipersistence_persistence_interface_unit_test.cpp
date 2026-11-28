@@ -241,15 +241,36 @@ BOOST_AUTO_TEST_CASE(empty_infinities_and_explicit_capability_errors) {
     BOOST_CHECK_THROW(backend->update(nan, false), std::invalid_argument);
     BOOST_CHECK_THROW(backend->update(no_values, false), std::invalid_argument);
   }
+  BOOST_CHECK_EQUAL(variants().size(), 16);
+  // Typed factories reject the historical invalid options and any options describing another variant.
   BOOST_CHECK_THROW(
       (make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>({Backend_kind::Graph})),
       std::invalid_argument);
+  BOOST_CHECK_THROW(make_cohomology_persistence_backend({Backend_kind::Graph}), std::invalid_argument);
   BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::R>(
+                        {Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true})),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((make_vineyard_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
                         {Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true})),
                     std::invalid_argument);
   BOOST_CHECK_THROW(
       make_cohomology_persistence_backend({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, true}),
       std::invalid_argument);
+  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
+                        {Backend_kind::Matrix, Matrix_form::RU, Column_policy::UnorderedSet, false})),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
+                        {Backend_kind::Matrix, Matrix_form::Chain, Column_policy::Vector, false})),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((make_vineyard_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
+                        {Backend_kind::Matrix, Matrix_form::RU, Column_policy::Vector, false})),
+                    std::invalid_argument);
+  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
+                        {Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, false})),
+                    std::invalid_argument);
+  // The cohomology factory ignores the matrix form and column policy, as the runtime selection did.
+  BOOST_CHECK(
+      make_cohomology_persistence_backend({Backend_kind::Cohomology, Matrix_form::R, Column_policy::Vector, false}));
 }
 
 BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transition) {
