@@ -48,6 +48,13 @@ void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#ifdef __APPLE__
+#include <cctype>
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
+#include <xlocale.h>  // after <cstdlib>: declares strtof_l/strtod_l
+#endif
 
 #include <gudhi/Debug_utils.h>
 #include <gudhi/Multi_parameter_filtration_value.h>
@@ -68,10 +75,32 @@ Scalar parse_scalar(const std::string& token) {
   if (token == "inf" || token == "+inf") return multi_filtration::detail::MF_T_inf<Scalar>;
   if (token == "-inf") return multi_filtration::detail::MF_T_m_inf<Scalar>;
   Scalar result{};
-  const auto [end, error] = std::from_chars(token.data(), token.data() + token.size(), result);
-  if (error != std::errc{} || end != token.data() + token.size())
-    throw std::invalid_argument("Invalid or out-of-range SCC scalar: " + token);
-  return result;
+#ifdef __APPLE__
+  // Floating std::from_chars is unavailable for older macOS deployment targets. strto*_l in the C locale also accepts
+  // leading spaces, '+', hexadecimal and NaN, which from_chars' general format or SCC publication rejects.
+  if constexpr (std::is_floating_point_v<Scalar>) {
+    const char* digits = token.c_str() + (token[0] == '-');
+    char* end = nullptr;
+    errno = 0;
+    if (!token.empty() && !std::isspace(static_cast<unsigned char>(token[0])) && token[0] != '+' &&
+        !(digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X'))) {
+      if constexpr (std::is_same_v<Scalar, float>)
+        result = ::strtof_l(token.c_str(), &end, LC_C_LOCALE);
+      else
+        result = ::strtod_l(token.c_str(), &end, LC_C_LOCALE);
+    }
+    if (end != token.c_str() + token.size() || std::isnan(result) ||
+        (errno == ERANGE && (result == 0 || std::isinf(result))))
+      throw std::invalid_argument("Invalid or out-of-range SCC scalar: " + token);
+    return result;
+  } else
+#endif
+  {
+    const auto [end, error] = std::from_chars(token.data(), token.data() + token.size(), result);
+    if (error != std::errc{} || end != token.data() + token.size())
+      throw std::invalid_argument("Invalid or out-of-range SCC scalar: " + token);
+    return result;
+  }
 }
 template <class Scalar, bool OneCritical = false>
 using Numeric_filtration =

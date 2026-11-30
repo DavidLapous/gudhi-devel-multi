@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <initializer_list>
@@ -345,6 +346,22 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_scc_file_io2, Fil, list_of_tested_variants)
   BOOST_CHECK(runtime_test::dimensions(in_cpx) == runtime_test::dimensions(out_cpx));
   BOOST_CHECK(runtime_test::values<Fil>(in_cpx) == runtime_test::values<Fil>(out_cpx));
   BOOST_CHECK_EQUAL(in_cpx.get_max_dimension(), out_cpx.get_max_dimension());
+}
+
+BOOST_AUTO_TEST_CASE(scc_scalar_parsing) {
+  using Gudhi::multi_persistence::detail::scc_io::parse_scalar;
+  BOOST_CHECK_EQUAL(parse_scalar<double>("0.1"), 0.1);
+  BOOST_CHECK_EQUAL(parse_scalar<float>("0.1"), 0.1f);
+  BOOST_CHECK(std::signbit(parse_scalar<double>("-0")));
+  BOOST_CHECK_EQUAL(parse_scalar<double>("-Infinity"), -std::numeric_limits<double>::infinity());
+  for (const char* token : {"", " 1", "\t1", "+1", "0x1p3", "-0X1", "1e400", "1e-400", "1.5x"})
+    BOOST_CHECK_THROW(parse_scalar<double>(token), std::invalid_argument);
+  BOOST_CHECK_THROW(parse_scalar<float>("1e39"), std::invalid_argument);
+#ifdef __APPLE__  // strto*_l flags subnormals with ERANGE; NaN is rejected while parsing instead of publishing
+  BOOST_CHECK_EQUAL(parse_scalar<double>("5e-324"), std::numeric_limits<double>::denorm_min());
+  BOOST_CHECK_EQUAL(parse_scalar<float>("1e-45"), std::numeric_limits<float>::denorm_min());
+  BOOST_CHECK_THROW(parse_scalar<double>("nan"), std::invalid_argument);
+#endif
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_bitmap_io, Fil, list_of_tested_variants) {
