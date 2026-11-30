@@ -149,6 +149,10 @@ class Multi_parameter_filtered_complex {
   std::vector<std::int64_t> euler_grid(const std::vector<std::span<const Grade_index>>& axes) const;
   Multi_parameter_filtered_complex coarsen(const std::vector<std::vector<double>>& grid, bool coordinate = true) const;
   Multi_parameter_filtered_complex coarsen(std::span<const Numeric_axis_view> grid, bool coordinate = true) const;
+  // `coarsen(axes)` on the exact grid, returned with it: per parameter, the sorted distinct coordinates in the
+  // physical scalar, and the int32 rank of every coordinate, without per-coordinate searches.
+  std::pair<Multi_parameter_filtered_complex, std::vector<decltype(Packed_grades::physical_values)>> coarsen_exact()
+      const;
   Multi_parameter_filtered_complex nondecreasing() const;
   Multi_parameter_filtered_complex normalize(std::span<const double> translation, std::span<const double> scale) const;
   Multi_parameter_filtered_complex astype(Grade_scalar scalar) const;

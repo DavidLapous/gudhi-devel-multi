@@ -20,11 +20,14 @@
 #define GUDHI_MULTI_PERSISTENCE_PACKED_COMPLEX_IMPL_H_
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <string>
+#include <utility>
 
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_persistence/grade_access.h>
@@ -1589,6 +1592,145 @@ Multi_parameter_filtered_complex::coarsen(std::span<const Numeric_axis_view> gri
   }
   return Multi_parameter_filtered_complex(topology_,
                                           detail::packed_storage::publish_grades(std::move(replacement), *topology_));
+}
+
+namespace detail::packed_storage {
+// Unsigned keys with the order of `<` on the scalar; the two zeros compare equal and share a key.
+template <class T>
+auto order_key(T value) {
+  using U = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+  constexpr U sign = U{1} << (8 * sizeof(T) - 1);
+  if constexpr (std::is_integral_v<T>) {
+    return static_cast<U>(static_cast<U>(value) ^ sign);
+  } else {
+    const U bits = std::bit_cast<U>(value == 0 ? T{0} : value);
+    return static_cast<U>(bits & sign ? ~bits : bits | sign);
+  }
+}
+
+// Radix sort of (key, corner) pairs on the bits below `shift + 8`; equal keys end up adjacent in any order. Large
+// ranges are split in place on their top digit, so the stable LSD passes only ever need a bounded scratch.
+template <class Key, class Index>
+struct Key_sorter {
+  static constexpr std::size_t lsd_limit = std::size_t{1} << 20;
+  std::vector<Key> key_scratch;
+  std::vector<Index> corner_scratch;
+
+  void sort(Key* keys, Index* corners, std::size_t count, int shift) {
+    if (count <= lsd_limit) return lsd(keys, corners, count, shift);
+    std::array<std::size_t, 256> next{}, end{};
+    for (std::size_t i = 0; i < count; ++i) ++end[(keys[i] >> shift) & 0xff];
+    if (end[(keys[0] >> shift) & 0xff] == count) {  // a common digit: split on the next one
+      if (shift) sort(keys, corners, count, shift - 8);
+      return;
+    }
+    for (std::size_t b = 0, first = 0; b < 256; ++b) {
+      next[b] = first;
+      first += end[b];
+      end[b] = first;
+    }
+    for (std::size_t b = 0; b < 256; ++b)
+      while (next[b] < end[b]) {
+        const auto digit = (keys[next[b]] >> shift) & 0xff;
+        if (digit == b) {
+          ++next[b];
+        } else {
+          const auto target = next[digit]++;
+          std::swap(keys[next[b]], keys[target]);
+          std::swap(corners[next[b]], corners[target]);
+        }
+      }
+    if (!shift) return;
+    for (std::size_t b = 0, first = 0; b < 256; first = end[b++])
+      if (end[b] - first > 1) sort(keys + first, corners + first, end[b] - first, shift - 8);
+  }
+
+  void lsd(Key* keys, Index* corners, std::size_t count, int shift) {
+    if (count < 2) return;
+    const std::size_t digits = static_cast<std::size_t>(shift) / 8 + 1;
+    std::array<std::array<std::size_t, 256>, sizeof(Key)> counts{};
+    for (std::size_t i = 0; i < count; ++i)
+      for (std::size_t d = 0; d < digits; ++d) ++counts[d][(keys[i] >> (8 * d)) & 0xff];
+    key_scratch.resize(std::max(key_scratch.size(), count));
+    corner_scratch.resize(std::max(corner_scratch.size(), count));
+    Key *source = keys, *target = key_scratch.data();
+    Index *source_corners = corners, *target_corners = corner_scratch.data();
+    for (std::size_t d = 0; d < digits; ++d) {
+      auto& slots = counts[d];
+      if (slots[(source[0] >> (8 * d)) & 0xff] == count) continue;
+      for (std::size_t b = 0, first = 0; b < 256; ++b) first += std::exchange(slots[b], first);
+      for (std::size_t i = 0; i < count; ++i) {
+        const auto slot = slots[(source[i] >> (8 * d)) & 0xff]++;
+        target[slot] = source[i];
+        target_corners[slot] = source_corners[i];
+      }
+      std::swap(source, target);
+      std::swap(source_corners, target_corners);
+    }
+    if (source != keys) {
+      std::copy_n(source, count, keys);
+      std::copy_n(source_corners, count, corners);
+    }
+  }
+};
+
+// Exact ranks of one parameter: sort (key, corner) once, then walk the runs of equal keys; the axis is the sorted
+// distinct coordinates.
+template <class T, class Index>
+void exact_axis(const std::vector<T>& values, std::size_t parameters, std::size_t parameter,
+                std::vector<std::int32_t>& ranks, std::vector<T>& axis) {
+  using Key = decltype(order_key(T{}));
+  const std::size_t rows = values.size() / parameters;
+  std::vector<Key> keys(rows);
+  std::vector<Index> corners(rows);
+  for (std::size_t row = 0; row < rows; ++row) {
+    keys[row] = order_key(values[row * parameters + parameter]);
+    corners[row] = static_cast<Index>(row);
+  }
+  Key_sorter<Key, Index>{}.sort(keys.data(), corners.data(), rows, 8 * sizeof(Key) - 8);
+  axis.clear();
+  for (std::size_t first = 0, last = 0; first < rows; first = last) {
+    for (last = first + 1; last < rows && keys[last] == keys[first]; ++last);
+    if (axis.size() == static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+      throw std::overflow_error("Coarsening axis exceeds int32 coordinates.");
+    axis.push_back(values[static_cast<std::size_t>(corners[first]) * parameters + parameter]);
+    const auto rank = static_cast<std::int32_t>(axis.size() - 1);
+    for (auto i = first; i < last; ++i) ranks[static_cast<std::size_t>(corners[i]) * parameters + parameter] = rank;
+  }
+}
+}  // namespace detail::packed_storage
+
+GUDHI_MULTI_PERSISTENCE_INLINE
+std::pair<Multi_parameter_filtered_complex, std::vector<decltype(Packed_grades::physical_values)>>
+Multi_parameter_filtered_complex::coarsen_exact() const {
+  if (grades_->encoding != Grade_encoding::Physical)
+    throw std::invalid_argument("Indexed coarsening uses the named axis remap operation.");
+  if (!num_parameters()) return {*this, {}};
+  if (storage_kind() == Lifetime_storage::DegreeRips) return materialize_corners().coarsen_exact();
+  const auto parameters = num_parameters();
+  std::vector<decltype(Packed_grades::physical_values)> axes(parameters);
+  Packed_grades replacement = detail::packed_storage::grade_metadata(*grades_);
+  replacement.scalar = Grade_scalar::Int32;
+  std::visit(
+      [&](const auto& values) {
+        using T = typename std::remove_cvref_t<decltype(values)>::value_type;
+        std::vector<std::int32_t> ranks(values.size());
+        for (std::size_t p = 0; p < parameters; ++p) {
+          std::vector<T> axis;
+          if (values.size() / parameters <= std::numeric_limits<std::uint32_t>::max())
+            detail::packed_storage::exact_axis<T, std::uint32_t>(values, parameters, p, ranks, axis);
+          else
+            detail::packed_storage::exact_axis<T, std::uint64_t>(values, parameters, p, ranks, axis);
+          axes[p] = std::move(axis);
+        }
+        replacement.physical_values = std::move(ranks);
+      },
+      grades_->physical_values);
+  // A strictly increasing map keeps the published (sorted, minimal) corner rows canonical: no re-minimization.
+  detail::packed_storage::derive_present_cells(replacement);
+  replacement.identity = detail::packed_storage::new_identity();
+  return {Multi_parameter_filtered_complex(topology_, std::make_shared<const Packed_grades>(std::move(replacement))),
+          std::move(axes)};
 }
 
 GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
