@@ -302,20 +302,20 @@ class Module {
    * @param dimension If specified, only the barcode in that dimension is stored in the output. Otherwise,
    * all dimensions are returned.
    * @return A vector of vector of @ref Bar "": the first axis corresponds to a dimension and the second axis
-   * to the bars in that dimension. If the argument @p dimension was given, the first axis will still contain all
-   * dimensions, but all except one sub-vector will be empty.
+   * to the bars in that dimension. If @p dimension is specified, the first axis has one entry
+   * containing only the bars of that dimension.
    */
   std::vector<std::vector<Bar>> get_barcode_from_line(const Line<value_type> &l,
                                                       Dimension dimension = get_null_value<Dimension>()) const {
-    std::vector<std::vector<Bar>> barcode(get_max_dimension() + 1);
-    for (Dimension i = 0; i < get_max_dimension(); ++i) {
-      if (dimension == get_null_value<Dimension>() || i == dimension) {
-        barcode[i].reserve(size());
-      }
-    }
+    const bool allDimensions = dimension == get_null_value<Dimension>();
+    if (allDimensions && get_max_dimension() == std::numeric_limits<Dimension>::max())
+      throw std::overflow_error("Dense barcode degree axis exceeds the native dimension range; select a degree.");
+    const std::size_t numDimensions = allDimensions
+        ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
+    std::vector<std::vector<Bar>> barcode(numDimensions);
     for (const auto &summand : module_) {
       if (dimension == get_null_value<Dimension>() || summand.get_dimension() == dimension) {
-        barcode[summand.get_dimension()].push_back(summand.get_bar(l));
+        barcode[allDimensions ? summand.get_dimension() : 0].push_back(summand.get_bar(l));
       }
     }
     return barcode;
@@ -332,22 +332,22 @@ class Module {
    * @return A vector of vector of @ref Bar "": the first axis corresponds to a dimension and the second axis
    * to the bars in that dimension. The bars are ordered in the same order than the lines with consistent order
    * relative to the summands. Therefore, the inside vector can be seen as a 2-dimensional array of shape
-   * (number of lines x number of summands in that dim). If the argument @p dimension was given, the first axis will
-   * still contain all dimensions, but all except one sub-vector will be empty.
+   * (number of lines x number of summands in that dim). If @p dimension is specified, the first axis
+   * has one entry containing only the bars of that dimension.
    */
   template <class LineRange = std::initializer_list<Line<T>>>
   std::vector<std::vector<Bar>> get_barcode_from_range_of_lines(
       const LineRange &lines, Dimension dimension = get_null_value<Dimension>()) const {
-    std::vector<std::vector<Bar>> barcode(get_max_dimension() + 1);
-    for (Dimension i = 0; i < get_max_dimension(); ++i) {
-      if (dimension == get_null_value<Dimension>() || i == dimension) {
-        barcode[i].reserve(size() * lines.size());
-      }
-    }
+    const bool allDimensions = dimension == get_null_value<Dimension>();
+    if (allDimensions && get_max_dimension() == std::numeric_limits<Dimension>::max())
+      throw std::overflow_error("Dense barcode degree axis exceeds the native dimension range; select a degree.");
+    const std::size_t numDimensions = allDimensions
+        ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
+    std::vector<std::vector<Bar>> barcode(numDimensions);
     for (const auto &l : lines) {
       for (const auto &summand : module_) {
         if (dimension == get_null_value<Dimension>() || summand.get_dimension() == dimension) {
-          barcode[summand.get_dimension()].push_back(summand.get_bar(l));
+          barcode[allDimensions ? summand.get_dimension() : 0].push_back(summand.get_bar(l));
         }
       }
     }

@@ -219,6 +219,11 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(module_other, T, list_of_tested_variants) {
   std::vector<std::vector<std::array<double, 2>>> barcode({{{-0.5, 0.5}, {1, 3}}, {}, {{0, 2}, {1, 2}}});
 
   BOOST_CHECK(barcode == m.get_barcode_from_line({{2, 7}, {2, 1}}));
+
+  // a selected dimension has a single entry, whatever its value
+  using Barcode = std::vector<std::vector<std::array<double, 2>>>;
+  BOOST_CHECK(Barcode{barcode[2]} == m.get_barcode_from_line({{2, 7}, {2, 1}}, 2));
+  BOOST_CHECK(Barcode(1) == m.get_barcode_from_line({{2, 7}, {2, 1}}, 7));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(module_serialization, T, list_of_tested_variants) {
@@ -480,12 +485,10 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(module_barcode_from_range_of_lines, T, list_of_tes
   auto fromInitList = m.get_barcode_from_range_of_lines({l1, l2});
   BOOST_CHECK(fromInitList == all);
 
-  // one dimension only
+  // one dimension only, in a single entry
   auto dim2 = m.get_barcode_from_range_of_lines(lines, 2);
-  BOOST_REQUIRE_EQUAL(dim2.size(), 3);
-  BOOST_CHECK(dim2[0].empty());
-  BOOST_CHECK(dim2[1].empty());
-  BOOST_CHECK(dim2[2] == all[2]);
+  BOOST_REQUIRE_EQUAL(dim2.size(), 1);
+  BOOST_CHECK(dim2[0] == all[2]);
 
   // no lines
   auto none = m.get_barcode_from_range_of_lines(std::vector<Line_t>{});
