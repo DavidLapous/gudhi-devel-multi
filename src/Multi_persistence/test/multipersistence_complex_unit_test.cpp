@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <functional>
 #include <numeric>
 #include <initializer_list>
 #include <limits>
@@ -540,6 +541,69 @@ BOOST_AUTO_TEST_CASE(explicit_indexed_and_degree_rips_owners) {
   indexed = indexed;
   BOOST_CHECK(indexed == indexedSnapshot);
   BOOST_CHECK_EQUAL(static_cast<const Grade_index*>(indexedView.values)[1], 1);
+}
+
+BOOST_AUTO_TEST_CASE(raw_construction_checks_square_zero_only_on_request) {
+  using namespace Gudhi::multi_persistence;
+  // Over F2, duplicate terms cancel: the valid triangle keeps all three edges, while the invalid one
+  // keeps only e3, giving d^2(t) = v0 + v1 != 0.
+  const std::vector<Chain_offset> offsets = {0, 0, 0, 0, 4, 6, 8, 13};
+  const std::vector<Cell_id> valid = {0, 1, 2, 2, 1, 2, 0, 2, 3, 4, 5, 4, 4};
+  const std::vector<Cell_id> invalid = {0, 1, 2, 2, 1, 2, 0, 2, 3, 4, 4, 5, 5};
+  const std::vector<Chain_dimension> dimensions = {0, 0, 0, 1, 1, 1, 2};
+  const std::vector<Chain_offset> axes = {3, 3}, corners = {0, 1, 2, 3, 4, 5, 6, 7};
+  const std::vector<Grade_index> codes = {0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2};
+  const std::vector<Grade_index> first = {0, 0, 0, 1, 1, 1, 2}, steps(7, 1);
+  const std::vector<std::vector<double>> lifetimes = {{0, 0}, {0, 0}, {0, 0}, {1, 1}, {1, 1}, {1, 1}, {2, 2}};
+  for (const auto* indices : {&valid, &invalid}) {
+    runtime_test::Boundaries boundaries(dimensions.size());
+    for (std::size_t cell = 0; cell < boundaries.size(); ++cell)
+      boundaries[cell].assign(indices->begin() + offsets[cell], indices->begin() + offsets[cell + 1]);
+    Packed_grades physical;
+    physical.num_parameters = 2;
+    physical.cell_count = dimensions.size();
+    physical.physical_values = std::vector<double>{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2};
+    const Multi_parameter_filtered_complex indexedSource(offsets, *indices, dimensions, codes, 7, axes);
+    const Multi_parameter_filtered_complex physicalSource(boundaries, dimensions, lifetimes);
+    const std::vector<std::function<Multi_parameter_filtered_complex(bool)>> forms = {
+        [&](bool check) {
+          return Multi_parameter_filtered_complex(offsets, *indices, dimensions, codes, 7, axes, std::nullopt, 2,
+                                                  check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex::from_owned(offsets, *indices, dimensions, codes, axes, 2, check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex::from_degree_rips(offsets, *indices, dimensions, first, corners,
+                                                                    first, steps, axes, 2, check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex(indexedSource.topology_view(), indexedSource.grade_view(), 2, check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex(boundaries, dimensions, lifetimes, std::nullopt, check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex::from_owned(Packed_topology{offsets, *indices, dimensions}, physical,
+                                                              2, check);
+        },
+        [&](bool check) {
+          return Multi_parameter_filtered_complex(physicalSource.topology_view(), physicalSource.grade_view(), 2,
+                                                  check);
+        }};
+    runtime_test::Boundaries reduced = {{}, {}, {}, {0, 1}, {1, 2}, {0, 2}, {3}};
+    if (indices == &valid) reduced[6] = {3, 4, 5};
+    for (const auto& form : forms) {
+      // Default construction accepts the precondition without traversing d^2, and so do derived operations.
+      const auto accepted = form(false);
+      BOOST_CHECK(runtime_test::boundaries(accepted) == reduced);
+      BOOST_CHECK_EQUAL(accepted.colex().complex.num_cells(), 7);
+      if (indices == &valid)
+        BOOST_CHECK(form(true) == accepted);
+      else
+        BOOST_CHECK_THROW(form(true), std::invalid_argument);
+    }
+  }
 }
 
 BOOST_AUTO_TEST_CASE(complex_serialization_preserves_exact_int64_payload) {

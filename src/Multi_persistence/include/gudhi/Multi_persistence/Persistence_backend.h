@@ -46,7 +46,8 @@ struct Endpoint_pair {
 
 // Algorithms own all mutable state. Topology spans refer to the immutable complex
 // retained by their query worker and outlive algorithm teardown. No grade type or
-// numerical grid participates in the algorithm's instantiation.
+// numerical grid participates in the algorithm's instantiation. Admitted topology
+// must satisfy d^2 = 0 over F2: a precondition, never traversed by a backend.
 class Persistence_backend {
  public:
   virtual ~Persistence_backend() = default;

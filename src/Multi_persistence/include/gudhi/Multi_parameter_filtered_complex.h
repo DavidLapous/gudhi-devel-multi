@@ -73,44 +73,59 @@ class Multi_parameter_filtered_complex {
   static constexpr Dimension nullDimension = -1;
   /** Fresh empty snapshot: each call publishes new owners. */
   Multi_parameter_filtered_complex();
+  /**
+   * Raw construction: every constructor and factory below, indexed or physical, borrowed or owned, including the
+   * implicit DegreeRips factory. It always checks the CSR offsets, cell-ID bounds, cell count and grade format;
+   * indexed snapshots also check nonnegative dimensions, boundary entries lowering dimension by one, and lifetime
+   * inclusion. The physical-lifetime overloads taking a Topology_view require valid CSR offsets before reading rows.
+   * Duplicate boundary cell terms cancel by parity over F2.
+   *
+   * The published boundary must satisfy d^2 = 0 over F2. This is an input precondition, which the trailing
+   * `check_complex = true` verifies once on the accepted (parity-reduced) boundary, throwing std::invalid_argument.
+   * No other path traverses d^2: neither the trivially empty default constructor, nor copies and moves (which are not
+   * raw construction), nor derived operations, nor persistence backends.
+   * Pass the preceding argument explicitly, e.g. `(topology, grades, 2, true)` or
+   * `(boundaries, dimensions, lifetimes, std::nullopt, true)`.
+   */
   // Borrowed payloads are copied before publication; callers may subsequently mutate them.
-  Multi_parameter_filtered_complex(Topology_view topology, Grade_view grades, int coefficient_field = 2);
+  Multi_parameter_filtered_complex(Topology_view topology, Grade_view grades, int coefficient_field = 2,
+                                   bool check_complex = false);
   Multi_parameter_filtered_complex(std::span<const Chain_offset> offsets, std::span<const Cell_id> indices,
                                    std::span<const Chain_dimension> dimensions, std::span<const Grade_index> codes,
                                    std::size_t rows, std::span<const Chain_offset> axes,
                                    std::optional<std::span<const Chain_offset>> corners = std::nullopt,
-                                   int coefficient_field = 2);
+                                   int coefficient_field = 2, bool check_complex = false);
   // Alias-free transfer: no writable pointers/references/views/owners into any transferred
   // buffer may survive publication. std::move alone does not establish this precondition.
   static Multi_parameter_filtered_complex from_owned(Packed_topology topology, Packed_grades grades,
-                                                     int coefficient_field = 2);
+                                                     int coefficient_field = 2, bool check_complex = false);
   static Multi_parameter_filtered_complex from_owned(std::vector<Chain_offset> offsets, std::vector<Cell_id> indices,
                                                      std::vector<Chain_dimension> dimensions,
                                                      std::vector<Grade_index> codes, std::vector<Chain_offset> axes,
-                                                     int coefficient_field = 2);
+                                                     int coefficient_field = 2, bool check_complex = false);
   static Multi_parameter_filtered_complex from_degree_rips(
       std::span<const Chain_offset> offsets, std::span<const Cell_id> indices,
       std::span<const Chain_dimension> dimensions, std::span<const Grade_index> first,
       std::span<const Chain_offset> corners, std::span<const Grade_index> starts, std::span<const Grade_index> steps,
-      std::span<const Chain_offset> axes, int coefficient_field = 2);
+      std::span<const Chain_offset> axes, int coefficient_field = 2, bool check_complex = false);
 
   template <class Scalar>
   Multi_parameter_filtered_complex(std::span<const std::vector<Cell_id>> boundaries,
                                    std::span<const Chain_dimension> dimensions,
                                    const std::vector<std::vector<Scalar>>& lifetimes,
-                                   std::optional<std::size_t> width = std::nullopt);
+                                   std::optional<std::size_t> width = std::nullopt, bool check_complex = false);
   template <class Scalar>
   Multi_parameter_filtered_complex(std::span<const std::vector<Cell_id>> boundaries,
                                    std::span<const Chain_dimension> dimensions,
                                    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes,
-                                   std::optional<std::size_t> width = std::nullopt);
+                                   std::optional<std::size_t> width = std::nullopt, bool check_complex = false);
   template <class Scalar>
   Multi_parameter_filtered_complex(Topology_view topology, const std::vector<std::vector<Scalar>>& lifetimes,
-                                   std::optional<std::size_t> width = std::nullopt);
+                                   std::optional<std::size_t> width = std::nullopt, bool check_complex = false);
   template <class Scalar>
   Multi_parameter_filtered_complex(Topology_view topology,
                                    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes,
-                                   std::optional<std::size_t> width = std::nullopt);
+                                   std::optional<std::size_t> width = std::nullopt, bool check_complex = false);
 
   const Packed_topology& topology() const;
   const Packed_grades& grades() const;
@@ -152,6 +167,10 @@ class Multi_parameter_filtered_complex {
   Multi_parameter_filtered_complex nondecreasing() const;
   Multi_parameter_filtered_complex normalize(std::span<const double> translation, std::span<const double> scale) const;
   Multi_parameter_filtered_complex astype(Grade_scalar scalar) const;
+  /**
+   * Reorder or select distinct cells, dropping incidences to omitted cells.
+   * For a proper subset, the retained boundary must still satisfy d^2 = 0 over F2.
+   */
   Chain_edit_result permute(std::span<const Cell_id> new_to_old) const;
   Chain_edit_result prune(Chain_dimension max_dimension) const;
   Chain_edit_result colex() const;

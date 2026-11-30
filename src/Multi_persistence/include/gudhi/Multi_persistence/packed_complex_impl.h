@@ -43,7 +43,7 @@ template <class Boundaries, class FiltrationRange>
 Multi_parameter_filtered_complex build_physical_ranges(const Boundaries& boundaries,
                                                        std::span<const Chain_dimension> dimensions,
                                                        const FiltrationRange& lifetimes,
-                                                       std::optional<std::size_t> width) {
+                                                       std::optional<std::size_t> width, bool check_complex = false) {
   if (boundaries.size() != dimensions.size() || boundaries.size() != lifetimes.size())
     throw std::invalid_argument("Boundary, dimension and lifetime counts must agree.");
   using Row = std::remove_cvref_t<decltype(lifetimes[0])>;
@@ -127,7 +127,7 @@ Multi_parameter_filtered_complex build_physical_ranges(const Boundaries& boundar
       for (const auto& corner : lifetimes[i]) append(corner);
   }
   grades.physical_values = std::move(payload);
-  return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades));
+  return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades), 2, check_complex);
 }
 
 template <std::size_t P>
@@ -247,29 +247,6 @@ inline std::shared_ptr<const Packed_topology> make_topology(
   }
   topology->boundary_offsets[cells] = written;
   topology->boundary_indices.resize(written);
-
-  // One sparse parity workspace validates all adjacent differential compositions.
-  std::vector<std::uint8_t> parity(strict ? cells : 0, 0);
-  std::vector<Cell_id> touched;
-  if (strict) touched.reserve(std::min(cells, written));
-  for (std::size_t cell = 0; strict && cell < cells; ++cell) {
-    for (Chain_offset j = topology->boundary_offsets[cell]; j < topology->boundary_offsets[cell + 1]; ++j) {
-      Cell_id face = topology->boundary_indices[j];
-      for (Chain_offset k = topology->boundary_offsets[face]; k < topology->boundary_offsets[face + 1]; ++k) {
-        Cell_id entry = topology->boundary_indices[k];
-        if ((parity[entry] & 2) == 0) {
-          parity[entry] = 2;
-          touched.push_back(entry);
-        }
-        parity[entry] ^= 1;
-      }
-    }
-    for (auto entry : touched) {
-      if (parity[entry] & 1) throw std::invalid_argument("Boundary differentials do not satisfy d^2 = 0 over F2.");
-      parity[entry] = 0;
-    }
-    touched.clear();
-  }
   topology->degree_cell_ids.resize(cells);
   std::iota(topology->degree_cell_ids.begin(), topology->degree_cell_ids.end(), Cell_id{0});
   const auto degree_order = [&](Cell_id a, Cell_id b) {
@@ -667,17 +644,28 @@ inline Packed_grades copy_grades(Grade_view view) {
 }
 
 inline void check_strict_topology(const Packed_topology& t) {
-  const auto cells = t.dimensions.size();
   for (auto dimension : t.dimensions)
     if (dimension < 0) throw std::invalid_argument("Indexed homological dimensions must be nonnegative.");
+  for (std::size_t source = 0; source < t.dimensions.size(); ++source) {
+    for (auto j = t.boundary_offsets[source]; j < t.boundary_offsets[source + 1]; ++j) {
+      auto face = t.boundary_indices[j];
+      if (static_cast<std::int64_t>(t.dimensions[face]) != static_cast<std::int64_t>(t.dimensions[source]) - 1)
+        throw std::invalid_argument("Every indexed boundary entry must lower dimension by one.");
+    }
+  }
+}
+
+// The opt-in `check_complex` of raw construction: d^2 = 0 over F2 on the published boundary, whose duplicate cell
+// terms are already reduced by parity. One sparse parity workspace validates all adjacent compositions. Nothing else
+// traverses d^2: square-zero validity is otherwise a precondition of the input.
+inline void check_square_zero(const Packed_topology& t) {
+  const auto cells = t.dimensions.size();
   std::vector<std::uint8_t> parity(cells, 0);
   std::vector<Cell_id> touched;
   touched.reserve(std::min(cells, t.boundary_indices.size()));
   for (std::size_t source = 0; source < cells; ++source) {
     for (auto j = t.boundary_offsets[source]; j < t.boundary_offsets[source + 1]; ++j) {
       auto face = t.boundary_indices[j];
-      if (static_cast<std::int64_t>(t.dimensions[face]) != static_cast<std::int64_t>(t.dimensions[source]) - 1)
-        throw std::invalid_argument("Every indexed boundary entry must lower dimension by one.");
       for (auto k = t.boundary_offsets[face]; k < t.boundary_offsets[face + 1]; ++k) {
         auto entry = t.boundary_indices[k];
         if (!(parity[entry] & 2)) {
@@ -688,7 +676,7 @@ inline void check_strict_topology(const Packed_topology& t) {
       }
     }
     for (auto entry : touched) {
-      if (parity[entry] & 1) throw std::invalid_argument("Indexed differentials must satisfy d^2=0 over F2.");
+      if (parity[entry] & 1) throw std::invalid_argument("Boundary differentials do not satisfy d^2 = 0 over F2.");
       parity[entry] = 0;
     }
     touched.clear();
@@ -753,27 +741,28 @@ template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(std::span<const std::vector<Cell_id>> boundaries,
                                                                    std::span<const Chain_dimension> dimensions,
                                                                    const std::vector<std::vector<Scalar>>& lifetimes,
-                                                                   std::optional<std::size_t> width)
+                                                                   std::optional<std::size_t> width, bool check_complex)
     : Multi_parameter_filtered_complex(
-          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width)) {}
+          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width, check_complex)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     std::span<const std::vector<Cell_id>> boundaries, std::span<const Chain_dimension> dimensions,
-    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes, std::optional<std::size_t> width)
+    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes, std::optional<std::size_t> width,
+    bool check_complex)
     : Multi_parameter_filtered_complex(
-          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width)) {}
+          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width, check_complex)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view topology,
                                                                    const std::vector<std::vector<Scalar>>& lifetimes,
-                                                                   std::optional<std::size_t> width)
+                                                                   std::optional<std::size_t> width, bool check_complex)
     : Multi_parameter_filtered_complex(detail::packed_storage::build_physical_ranges(
-          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width)) {}
+          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width, check_complex)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     Topology_view topology, const std::vector<std::vector<std::vector<Scalar>>>& lifetimes,
-    std::optional<std::size_t> width)
+    std::optional<std::size_t> width, bool check_complex)
     : Multi_parameter_filtered_complex(detail::packed_storage::build_physical_ranges(
-          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width)) {}
+          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width, check_complex)) {}
 
 inline std::span<const Cell_id> Packed_topology::cells_of_degree(Chain_dimension degree) const {
   const auto found = std::lower_bound(degree_values.begin(), degree_values.end(), degree);
@@ -788,13 +777,14 @@ inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     std::span<const Chain_offset> boundary_offsets, std::span<const Cell_id> boundary_indices,
     std::span<const Chain_dimension> dimensions, std::span<const Grade_index> grade_indices, std::size_t grade_rows,
     std::span<const Chain_offset> axis_lengths, std::optional<std::span<const Chain_offset>> cell_corner_offsets,
-    int coefficient_field) {
+    int coefficient_field, bool check_complex) {
   if (coefficient_field != 2)
     throw std::invalid_argument("Experimental Filtration supports coefficient field F2 only.");
   detail::packed_storage::check_axes(axis_lengths);
   if (grade_indices.size() != detail::packed_storage::checked_product(grade_rows, axis_lengths.size()))
     throw std::invalid_argument("grade_indices shape does not match its parameter schema.");
   topology_ = detail::packed_storage::make_topology(boundary_offsets, boundary_indices, dimensions);
+  if (check_complex) detail::packed_storage::check_square_zero(*topology_);
   grades_ = detail::packed_storage::make_explicit_grades(
       std::vector<Grade_index>(grade_indices.begin(), grade_indices.end()), grade_rows, dimensions.size(),
       std::vector<Chain_offset>(axis_lengths.begin(), axis_lengths.end()), cell_corner_offsets);
@@ -808,7 +798,7 @@ inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
 inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_owned(
     std::vector<Chain_offset> boundary_offsets, std::vector<Cell_id> boundary_indices,
     std::vector<Chain_dimension> dimensions, std::vector<Grade_index> grade_indices,
-    std::vector<Chain_offset> axis_lengths, int coefficient_field) {
+    std::vector<Chain_offset> axis_lengths, int coefficient_field, bool check_complex) {
   if (coefficient_field != 2)
     throw std::invalid_argument("Experimental Filtration supports coefficient field F2 only.");
   detail::packed_storage::check_axes(axis_lengths);
@@ -817,6 +807,7 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_o
     throw std::invalid_argument("One-critical grade_indices shape does not match its parameter schema.");
   auto topology = detail::packed_storage::make_topology(std::move(boundary_offsets), std::move(boundary_indices),
                                                         std::move(dimensions));
+  if (check_complex) detail::packed_storage::check_square_zero(*topology);
   auto grades = detail::packed_storage::make_explicit_grades(std::move(grade_indices), cells, cells,
                                                              std::move(axis_lengths), std::nullopt);
   detail::packed_storage::check_lifetimes(*topology, *grades);
@@ -827,7 +818,8 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_d
     std::span<const Chain_offset> boundary_offsets, std::span<const Cell_id> boundary_indices,
     std::span<const Chain_dimension> dimensions, std::span<const Grade_index> first_axis_indices,
     std::span<const Chain_offset> cell_corner_offsets, std::span<const Grade_index> second_axis_starts,
-    std::span<const Grade_index> second_axis_steps, std::span<const Chain_offset> axis_lengths, int coefficient_field) {
+    std::span<const Grade_index> second_axis_steps, std::span<const Chain_offset> axis_lengths, int coefficient_field,
+    bool check_complex) {
   if (coefficient_field != 2)
     throw std::invalid_argument("Experimental Filtration supports coefficient field F2 only.");
   detail::packed_storage::check_axes(axis_lengths);
@@ -837,6 +829,7 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_d
   if (second_axis_starts.size() != dimensions.size() || second_axis_steps.size() != dimensions.size())
     throw std::invalid_argument("Implicit degree-axis starts and steps must have one entry per cell.");
   auto topology = detail::packed_storage::make_topology(boundary_offsets, boundary_indices, dimensions);
+  if (check_complex) detail::packed_storage::check_square_zero(*topology);
   auto grades = std::make_shared<Packed_grades>();
   grades->num_parameters = 2;
   grades->cell_count = dimensions.size();
@@ -946,16 +939,18 @@ inline Packed_topology copy_topology(Topology_view t) {
 }
 }  // namespace detail::packed_storage
 
-inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view t, Grade_view g, int field)
+inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view t, Grade_view g, int field,
+                                                                          bool check_complex)
     : Multi_parameter_filtered_complex(from_owned(detail::packed_storage::copy_topology(t),
-                                                  detail::packed_storage::copy_grades(g), field)) {}
+                                                  detail::packed_storage::copy_grades(g), field, check_complex)) {}
 
 inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_owned(Packed_topology t, Packed_grades g,
-                                                                                     int field) {
+                                                                                     int field, bool check_complex) {
   if (field != 2) throw std::invalid_argument("Packed complexes support F2 only.");
   const bool strict = g.encoding == Grade_encoding::Indexed;
   auto topology = detail::packed_storage::make_topology(std::move(t.boundary_offsets), std::move(t.boundary_indices),
                                                         std::move(t.dimensions), strict);
+  if (check_complex) detail::packed_storage::check_square_zero(*topology);
   auto grades = detail::packed_storage::publish_grades(std::move(g), *topology);
   return Multi_parameter_filtered_complex(std::move(topology), std::move(grades));
 }
@@ -1056,10 +1051,10 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
       previous = code;
     }
   }
-  if (storage_kind() == Lifetime_storage::DegreeRips) {
   // Each map is nondecreasing on finite codes and fixes the -1/-2 sentinels, hence monotone for code_leq: a face corner
   // below a source corner maps below its image, and re-minimization (or the constant-axis collapse) keeps a corner
   // below every image. The published lifetime inclusion is thus preserved without a recheck.
+  if (storage_kind() == Lifetime_storage::DegreeRips) {
     auto grades = std::make_shared<Packed_grades>();
     grades->num_parameters = 2;
     grades->cell_count = num_cells();
@@ -1803,13 +1798,13 @@ Multi_parameter_filtered_complex::permute(std::span<const Cell_id> permutation) 
   topology.boundary_offsets.push_back(topology.boundary_indices.size());
   // Published rows are gathered unchanged: they stay canonical and contained in their retained faces.
   Packed_grades grades;
-  grades.is_kcritical = grades_->is_kcritical;
-  grades.axis_lengths = grades_->axis_lengths;
   grades.scalar = grades_->scalar;
   grades.encoding = grades_->encoding;
   grades.storage = grades_->storage;
   grades.num_parameters = grades_->num_parameters;
   grades.cell_count = permutation.size();
+  grades.is_kcritical = grades_->is_kcritical;
+  grades.axis_lengths = grades_->axis_lengths;
   if (grades.encoding == Grade_encoding::Physical && permutation.empty()) grades.num_parameters = 0;
   std::vector<Chain_offset> offsets;
   if (is_kcritical()) {

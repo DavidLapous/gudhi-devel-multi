@@ -317,21 +317,6 @@ BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transi
   }
 }
 
-BOOST_AUTO_TEST_CASE(nonzero_adjacent_differential_composition_is_rejected) {
-  Topology_fixture invalid{{{}, {}, {0, 1}, {2}}, {0, 0, 1, 2}};
-  const std::vector<double> arrivals{0, 0, 1, 2};
-  const std::vector<Cell_id> order{0, 1, 2, 3};
-  const std::vector<Slice_rank> groups{0, 0, 1, 2};
-  for (const auto& options : variants()) {
-    auto initialized = make_backend(options);
-    BOOST_CHECK_THROW(initialized->initialize(invalid.view(), arrivals, false), std::invalid_argument);
-    auto scalar = make_backend(options);
-    BOOST_CHECK_THROW(scalar->reduce_values(invalid.view(), arrivals), std::invalid_argument);
-    auto prepared = make_backend(options);
-    BOOST_CHECK_THROW(prepared->reduce(invalid.view(), {order, groups}), std::invalid_argument);
-  }
-}
-
 BOOST_AUTO_TEST_CASE(present_mask_excludes_empty_lifetimes_without_conflating_infinity) {
   Topology_fixture vertices{{{}, {}, {}, {}}, {0, 0, 0, 0}};
   const double infinity = std::numeric_limits<double>::infinity();

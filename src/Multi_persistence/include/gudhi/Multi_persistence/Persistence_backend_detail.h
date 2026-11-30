@@ -129,30 +129,8 @@ inline void detail::Backend_state::validate_topology(Topology_view topology) {
         throw std::invalid_argument("Every boundary incidence must lower chain dimension by one.");
     }
   }
-  // Providers cache admission for the retained immutable topology. Allocate the
-  // sparse parity workspace only if an adjacent composition has any incidences.
-  std::vector<std::uint8_t> parity;
-  std::vector<Cell_id> touched;
-  for (std::size_t cell = 0; cell < topology.size(); ++cell) {
-    for (Cell_id face : topology.boundary(static_cast<Cell_id>(cell))) {
-      for (Cell_id entry : topology.boundary(face)) {
-        if (parity.empty()) {
-          parity.resize(topology.size(), 0);
-          touched.reserve(std::min(topology.size(), topology.boundary_cell_ids.size()));
-        }
-        if (!(parity[entry] & 2)) {
-          parity[entry] = 2;
-          touched.push_back(entry);
-        }
-        parity[entry] ^= 1;
-      }
-    }
-    for (Cell_id entry : touched) {
-      if (parity[entry] & 1) throw std::invalid_argument("Boundary differentials do not satisfy d^2 = 0 over F2.");
-      parity[entry] = 0;
-    }
-    touched.clear();
-  }
+  // Providers cache admission for the retained immutable topology. Admission checks only what indexing and the
+  // dimension-major order rely on: d^2 = 0 is a precondition, checked by raw construction with `check_complex`.
 }
 
 inline std::vector<std::vector<Cell_id>> detail::Backend_state::representative_cycles(
