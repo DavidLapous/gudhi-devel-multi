@@ -382,12 +382,18 @@ inline std::shared_ptr<const Packed_grades> make_explicit_grades(
         for (auto corner : permutation) {
           auto candidate = layout.row(corner);
           bool dominated = false;
-          for (std::size_t kept = start; kept < written && !dominated; ++kept) {
-            dominated = true;
-            for (std::size_t p = 0; p < axes.size(); ++p) {
-              if (!code_leq(codes[kept * axes.size() + p], candidate[p])) {
-                dominated = false;
-                break;
+          if (axes.size() == 2) {
+            // In lexicographic code order every kept corner precedes on the first axis, and kept second codes
+            // strictly decrease: only the last kept corner can dominate.
+            dominated = written != start && code_leq(codes[(written - 1) * 2 + 1], candidate[1]);
+          } else {
+            for (std::size_t kept = start; kept < written && !dominated; ++kept) {
+              dominated = true;
+              for (std::size_t p = 0; p < axes.size(); ++p) {
+                if (!code_leq(codes[kept * axes.size() + p], candidate[p])) {
+                  dominated = false;
+                  break;
+                }
               }
             }
           }
@@ -1795,7 +1801,14 @@ Multi_parameter_filtered_complex::permute(std::span<const Cell_id> permutation) 
         topology.boundary_indices.push_back(result.old_to_new[face]);
   }
   topology.boundary_offsets.push_back(topology.boundary_indices.size());
-  Packed_grades grades = detail::packed_storage::grade_metadata(*grades_);
+  // Published rows are gathered unchanged: they stay canonical and contained in their retained faces.
+  Packed_grades grades;
+  grades.is_kcritical = grades_->is_kcritical;
+  grades.axis_lengths = grades_->axis_lengths;
+  grades.scalar = grades_->scalar;
+  grades.encoding = grades_->encoding;
+  grades.storage = grades_->storage;
+  grades.num_parameters = grades_->num_parameters;
   grades.cell_count = permutation.size();
   if (grades.encoding == Grade_encoding::Physical && permutation.empty()) grades.num_parameters = 0;
   std::vector<Chain_offset> offsets;
@@ -1849,7 +1862,11 @@ Multi_parameter_filtered_complex::permute(std::span<const Cell_id> permutation) 
   } else if (grades.encoding == Grade_encoding::Indexed)
     grades.grade_indices = gather(grades_->grade_indices);
   grades.cell_corner_offsets = std::move(offsets);
-  result.complex = from_owned(std::move(topology), std::move(grades));
+  detail::packed_storage::derive_present_cells(grades);
+  result.complex = Multi_parameter_filtered_complex(
+      detail::packed_storage::make_topology(std::move(topology.boundary_offsets), std::move(topology.boundary_indices),
+                                            std::move(topology.dimensions), grades.encoding == Grade_encoding::Indexed),
+      std::make_shared<const Packed_grades>(std::move(grades)));
   return result;
 }
 
