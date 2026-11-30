@@ -107,6 +107,9 @@ class Module {
    */
   void resize(Index size, int numberOfParameters) { module_.resize(size, Summand_t(numberOfParameters)); }
 
+  /** Reserves capacity without constructing or changing summands. */
+  void reserve(Index capacity) { module_.reserve(capacity); }
+
   /**
    * @brief Returns the maximal dimension of the summands in the module.
    */
@@ -198,6 +201,17 @@ class Module {
     add_summand(module_.size(), summand, dimension);
   }
 
+  /** Moves a summand into the module, optionally overriding its dimension. */
+  void add_summand(Summand_t &&summand, Dimension dimension = get_null_value<Dimension>()) {
+    GUDHI_CHECK(module_.empty() || module_[0].get_number_of_parameters() == summand.get_number_of_parameters(),
+                std::invalid_argument("New summand does not have coherent number of parameters."));
+    GUDHI_CHECK(dimension == get_null_value<Dimension>() || dimension >= 0,
+                std::invalid_argument("Summand dimension has to be positive."));
+    module_.push_back(std::move(summand));
+    if (dimension != get_null_value<Dimension>()) module_.back().set_dimension(dimension);
+    maxDim_ = std::max(maxDim_, module_.back().get_dimension());
+  }
+
   /**
    * @brief Adds all summands from the given module to this module.
    *
@@ -220,6 +234,7 @@ class Module {
       } else {
         Summand_t sumT(std::move(sum.get_upset().template as_type<T>()),
                        std::move(sum.get_downset().template as_type<T>()), sum.get_dimension());
+        sumT.set_upper_open(sum.is_upper_open());
         module_[curr] = std::move(sumT);
       }
       ++curr;
@@ -252,6 +267,7 @@ class Module {
       } else {
         Summand_t sumT(std::move(sum.get_upset().template as_type<T>()),
                        std::move(sum.get_downset().template as_type<T>()), sum.get_dimension());
+        sumT.set_upper_open(sum.is_upper_open());
         module_[curr] = std::move(sumT);
       }
       ++curr;

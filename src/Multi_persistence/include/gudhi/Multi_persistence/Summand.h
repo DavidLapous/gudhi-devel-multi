@@ -18,6 +18,7 @@
 #ifndef GUDHI_MP_SUMMAND_H_INCLUDED
 #define GUDHI_MP_SUMMAND_H_INCLUDED
 
+#include <cmath>
 #include <cstddef>    //std::size_t
 #include <iterator>
 #include <ostream>    //std::ostream
@@ -41,6 +42,10 @@
 
 namespace Gudhi {
 namespace multi_persistence {
+// Native Slicer overloads must not hide primitive/container serialization.
+using Gudhi::serialize_value_to_char_buffer;
+using Gudhi::deserialize_value_from_char_buffer;
+using Gudhi::get_serialization_size_of;
 
 /**
  * @class Summand Summand.h gudhi/Multi_persistence/Summand.h
@@ -125,6 +130,37 @@ class Summand {
    */
   Dimension get_dimension() const { return dimension_; }
 
+  /** Whether every death coordinate is excluded from the support. */
+  bool is_upper_open() const { return upperOpen_; }
+  void set_upper_open(bool upperOpen) { upperOpen_ = upperOpen; }
+
+  /** Exact point membership for either boundary convention, without allocations. */
+  template <class RandomAccessIterator>
+  bool contains_point(RandomAccessIterator begin, RandomAccessIterator end) const {
+    const auto numParam = birthCorners_.num_parameters();
+    if (std::distance(begin, end) != static_cast<std::ptrdiff_t>(numParam))
+      throw std::invalid_argument("Point and summand must have the same number of parameters.");
+    bool born = false;
+    for (Index g = 0; g < birthCorners_.num_generators() && !born; ++g) {
+      born = true;
+      for (Index p = 0; p < numParam; ++p) {
+        if (!(birthCorners_(g, p) <= begin[p])) { born = false; break; }
+      }
+    }
+    if (!born) return false;
+    for (Index g = 0; g < deathCorners_.num_generators(); ++g) {
+      bool alive = true;
+      for (Index p = 0; p < numParam; ++p) {
+        if (upperOpen_ ? !(begin[p] < deathCorners_(g, p)) : !(begin[p] <= deathCorners_(g, p))) {
+          alive = false;
+          break;
+        }
+      }
+      if (alive) return true;
+    }
+    return false;
+  }
+
   /**
    * @brief Sets the dimension of summand to the given dimension.
    */
@@ -166,7 +202,29 @@ class Summand {
   bool contains(const MultiFiltrationValue &x) const {
     auto xPos = x.template as_type<Births>();
     auto xNeg = x.template as_type<Deaths>();
-    return birthCorners_ <= xPos && deathCorners_ <= xNeg;
+    // Storage policies with an implicit axis can select different positive and
+    // negative antichains. Preserve both cone-containment requirements.
+    auto covers = [&](const auto &corners, const auto &points, bool birth) {
+      if (corners.num_parameters() != points.num_parameters())
+        throw std::invalid_argument("Filtration and summand must have the same number of parameters.");
+      if (points.num_generators() == 0) return false;
+      for (Index g = 0; g < points.num_generators(); ++g) {
+        bool contained = false;
+        for (Index c = 0; c < corners.num_generators() && !contained; ++c) {
+          contained = true;
+          for (Index p = 0; p < corners.num_parameters(); ++p) {
+            const auto v = points(g, p), limit = corners(c, p);
+            if (birth ? !(limit <= v) : (upperOpen_ ? !(v < limit) : !(v <= limit))) {
+              contained = false;
+              break;
+            }
+          }
+        }
+        if (!contained) return false;
+      }
+      return true;
+    };
+    return covers(birthCorners_, xPos, true) && covers(deathCorners_, xNeg, false);
   }
 
   /**
@@ -264,23 +322,7 @@ class Summand {
    * @return The time parameters on the line of the two endpoints as an `std::array<double,2>`.
    */
   std::array<double, 2> get_bar(const Line<value_type> &l) const {
-    double pushedBirth = std::numeric_limits<double>::infinity();
-    double pushedDeath = -std::numeric_limits<double>::infinity();
-
-    for (std::size_t g = 0; g < birthCorners_.num_generators(); ++g) {
-      double pb = l.template compute_forward_intersection<double>(birthCorners_.begin(g), birthCorners_.end(g));
-      pushedBirth = std::min(pb, pushedBirth);
-    }
-    for (std::size_t g = 0; g < deathCorners_.num_generators(); ++g) {
-      double pd = l.template compute_backward_intersection<double>(deathCorners_.begin(g), deathCorners_.end(g));
-      pushedDeath = std::max(pd, pushedDeath);
-    }
-
-    // !(<=) in case there is a NaN ?
-    if (!(pushedBirth <= pushedDeath)) {
-      return {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
-    }
-    return {pushedBirth, pushedDeath};
+    return _get_boundary_aware_bar(l);
   }
 
   /**
@@ -446,7 +488,8 @@ class Summand {
    * @brief Equality operator.
    */
   friend bool operator==(const Summand &a, const Summand &b) {
-    return a.dimension_ == b.dimension_ && a.birthCorners_ == b.birthCorners_ && a.deathCorners_ == b.deathCorners_;
+    return a.dimension_ == b.dimension_ && a.upperOpen_ == b.upperOpen_ &&
+           a.birthCorners_ == b.birthCorners_ && a.deathCorners_ == b.deathCorners_;
   }
 
   /**
@@ -458,6 +501,8 @@ class Summand {
    */
   friend char *serialize_value_to_char_buffer(const Summand &value, char *start) {
     char *curr = start;
+    // -2 tags upper-open summands; legacy closed states retain their exact layout.
+    if (value.upperOpen_) curr = serialize_value_to_char_buffer(static_cast<Dimension>(-2), curr);
     curr = serialize_value_to_char_buffer(value.dimension_, curr);
     curr = serialize_value_to_char_buffer(value.birthCorners_, curr);
     curr = serialize_value_to_char_buffer(value.deathCorners_, curr);
@@ -474,6 +519,8 @@ class Summand {
   friend const char *deserialize_value_from_char_buffer(Summand &value, const char *start) {
     const char *curr = start;
     curr = deserialize_value_from_char_buffer(value.dimension_, curr);
+    value.upperOpen_ = value.dimension_ == static_cast<Dimension>(-2);
+    if (value.upperOpen_) curr = deserialize_value_from_char_buffer(value.dimension_, curr);
     curr = deserialize_value_from_char_buffer(value.birthCorners_, curr);
     curr = deserialize_value_from_char_buffer(value.deathCorners_, curr);
     return curr;
@@ -484,6 +531,7 @@ class Summand {
    */
   friend std::size_t get_serialization_size_of(const Summand &value) {
     std::size_t size = get_serialization_size_of(value.dimension_);
+    if (value.upperOpen_) size += get_serialization_size_of(value.dimension_);
     size += get_serialization_size_of(value.birthCorners_);
     size += get_serialization_size_of(value.deathCorners_);
     return size;
@@ -510,12 +558,66 @@ class Summand {
     swap(sum1.birthCorners_, sum2.birthCorners_);
     swap(sum1.deathCorners_, sum2.deathCorners_);
     std::swap(sum1.dimension_, sum2.dimension_);
+    std::swap(sum1.upperOpen_, sum2.upperOpen_);
   }
 
  private:
   Births birthCorners_; /**< Birth corner range. */
   Deaths deathCorners_; /**< Death corner range. */
   Dimension dimension_; /**< Dimension. */
+  bool upperOpen_ = false; /**< Opt-in lower-closed, upper-open support. */
+
+  std::array<double, 2> _get_boundary_aware_bar(const Line<value_type> &line) const {
+    const double inf = std::numeric_limits<double>::infinity();
+    const auto &base = line.base_point();
+    const auto &direction = line.direction();
+    const auto numParam = birthCorners_.num_parameters();
+    if (base.size() != numParam || (direction.size() != 0 && direction.size() != numParam))
+      throw std::invalid_argument("Line and summand must have the same number of parameters.");
+    bool hasPositiveAxis = false;
+    for (Index p = 0; p < numParam; ++p) {
+      const auto v = direction.size() ? direction[p] : value_type(1);
+      if (!std::isfinite(static_cast<double>(base[p])) || !std::isfinite(static_cast<double>(v)))
+        throw std::invalid_argument("Line base point and direction must be finite.");
+      if (v < 0) throw std::invalid_argument("Line direction must be nonnegative.");
+      hasPositiveAxis = hasPositiveAxis || v > 0;
+    }
+    if (!hasPositiveAxis) throw std::invalid_argument("Line direction must have a positive coordinate.");
+    // Compute against all coordinates, including an implicit all-ones direction.
+    // Testing a zero direction before division also avoids infinity * zero/NaN.
+    auto project = [&](const auto &corners, bool birth) {
+      double result = birth ? inf : -inf;
+      for (Index g = 0; g < corners.num_generators(); ++g) {
+        double t = birth ? -inf : inf;
+        for (Index p = 0; p < numParam; ++p) {
+          const auto v = direction.size() ? direction[p] : value_type(1);
+          const auto c = corners(g, p);
+          if (v == 0) {
+            if (birth ? !(c <= base[p]) : (upperOpen_ ? !(base[p] < c) : !(base[p] <= c))) {
+              t = birth ? inf : -inf;
+              break;
+            }
+          } else {
+            const long double coordinate = static_cast<long double>(c);
+            const long double origin = static_cast<long double>(base[p]);
+            const long double velocity = static_cast<long double>(v);
+            const long double difference = coordinate - origin;
+            // Opposite extreme finite coordinates can overflow before division.
+            const double q = static_cast<double>(
+                !std::isfinite(difference) && std::isfinite(coordinate)
+                    ? coordinate / velocity - origin / velocity : difference / velocity);
+            t = birth ? std::max(t, q) : std::min(t, q);
+          }
+        }
+        result = birth ? std::min(result, t) : std::max(result, t);
+      }
+      return result;
+    };
+    const double birth = project(birthCorners_, true);
+    const double death = project(deathCorners_, false);
+    return (birth != inf && death != -inf && (upperOpen_ ? birth < death : birth <= death))
+               ? std::array<double, 2>{birth, death} : std::array<double, 2>{inf, inf};
+  }
 
   template <class RandomAccessValueRange, class F>
   void _transform(const RandomAccessValueRange &factors, F &&operate) {

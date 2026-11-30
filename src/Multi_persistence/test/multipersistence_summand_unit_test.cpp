@@ -8,6 +8,7 @@
  *      - YYYY/MM Author: Description of the modification
  */
 
+#include <array>
 #include <cstddef>
 #include <type_traits>
 #include <vector>
@@ -321,4 +322,57 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(summand_serialization, T, list_of_tested_variants)
   BOOST_CHECK(sum == copy);
 
   delete[] buffer;
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(summand_upper_open, T, list_of_tested_variants) {
+  using Bar = std::array<double, 2>;
+  const double inf = std::numeric_limits<double>::infinity();
+
+  Summand<T> closed({0, 0}, {2, 2}, 2, 1);
+  Summand<T> open(closed);
+  BOOST_CHECK(!closed.is_upper_open());
+  open.set_upper_open(true);
+  BOOST_CHECK(open.is_upper_open());
+  BOOST_CHECK(!(open == closed));
+
+  // birth corners stay closed, death corners are excluded only from the upper-open support
+  std::vector<T> birth = {0, 1};
+  std::vector<T> death = {2, 1};
+  BOOST_CHECK(closed.contains_point(birth.begin(), birth.end()));
+  BOOST_CHECK(open.contains_point(birth.begin(), birth.end()));
+  BOOST_CHECK(closed.contains_point(death.begin(), death.end()));
+  BOOST_CHECK(!open.contains_point(death.begin(), death.end()));
+  BOOST_CHECK(closed.contains(B<T>({2, 1})));
+  BOOST_CHECK(!open.contains(B<T>({2, 1})));
+  BOOST_CHECK(open.contains(B<T>({1, 1})));
+
+  // omitted direction means all ones
+  Line<T> diagonal(typename Line<T>::Point_t{0, 1});
+  BOOST_CHECK((closed.get_bar(diagonal) == Bar{0, 1}));
+  BOOST_CHECK((open.get_bar(diagonal) == Bar{0, 1}));
+
+  // fibers touching the support only on its death boundary
+  Line<T> boundary({2, 0}, {0, 1});
+  BOOST_CHECK((closed.get_bar(boundary) == Bar{0, 2}));
+  BOOST_CHECK((open.get_bar(boundary) == Bar{inf, inf}));
+  Line<T> singleton({2, 0}, {1, 1});
+  BOOST_CHECK((closed.get_bar(singleton) == Bar{0, 0}));
+  BOOST_CHECK((open.get_bar(singleton) == Bar{inf, inf}));
+
+  // closed layout is unchanged, upper-open summands carry one extra dimension tag
+  std::vector<char> openBuffer(get_serialization_size_of(open));
+  std::vector<char> closedBuffer(get_serialization_size_of(closed));
+  BOOST_CHECK_EQUAL(openBuffer.size(), closedBuffer.size() + sizeof(typename Summand<T>::Dimension));
+  BOOST_CHECK(serialize_value_to_char_buffer(open, openBuffer.data()) == openBuffer.data() + openBuffer.size());
+  BOOST_CHECK(serialize_value_to_char_buffer(closed, closedBuffer.data()) ==
+              closedBuffer.data() + closedBuffer.size());
+  Summand<T> copy;
+  BOOST_CHECK(deserialize_value_from_char_buffer(copy, openBuffer.data()) == openBuffer.data() + openBuffer.size());
+  BOOST_CHECK(copy == open);
+  deserialize_value_from_char_buffer(copy, closedBuffer.data());
+  BOOST_CHECK(copy == closed);
+
+  swap(copy, open);
+  BOOST_CHECK(copy.is_upper_open());
+  BOOST_CHECK(!open.is_upper_open());
 }

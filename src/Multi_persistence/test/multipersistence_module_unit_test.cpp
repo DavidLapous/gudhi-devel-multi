@@ -259,6 +259,43 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(module_serialization, T, list_of_tested_variants) 
   delete[] buffer;
 }
 
+BOOST_AUTO_TEST_CASE_TEMPLATE(module_upper_open, T, list_of_tested_variants) {
+  using S_t = typename Module<T>::Summand_t;
+
+  const int numParam = 2;
+  S_t open({0, 0}, {2, 2}, numParam, 1);
+  open.set_upper_open(true);
+
+  Module<T> m;
+  m.reserve(2);
+  BOOST_CHECK_EQUAL(m.size(), 0);
+  m.add_summand(S_t({1, 1}, {3, 3}, numParam, 0));
+  m.add_summand(S_t(open));
+  BOOST_CHECK_EQUAL(m.get_max_dimension(), 1);
+  BOOST_CHECK(!m.get_summand(0).is_upper_open());
+  BOOST_CHECK(m.get_summand(1) == open);
+
+  Module<T> same;
+  same.merge(m);
+  BOOST_CHECK(same == m);
+
+  // possibly cross-type merges, all summands then one dimension
+  Module<float> other;
+  other.merge(m);
+  BOOST_CHECK(!other.get_summand(0).is_upper_open());
+  BOOST_CHECK(other.get_summand(1).is_upper_open());
+  Module<T> back;
+  back.merge(other, 1);
+  BOOST_CHECK_EQUAL(back.size(), 1);
+  BOOST_CHECK(back.get_summand(0) == open);
+
+  std::vector<char> buffer(get_serialization_size_of(m));
+  BOOST_CHECK(serialize_value_to_char_buffer(m, buffer.data()) == buffer.data() + buffer.size());
+  Module<T> copy;
+  BOOST_CHECK(deserialize_value_from_char_buffer(copy, buffer.data()) == buffer.data() + buffer.size());
+  BOOST_CHECK(copy == m);
+}
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(module_helpers, T, list_of_tested_variants) {
   using S = typename Module<T>::Summand_t;
   using B = typename S::Births;
