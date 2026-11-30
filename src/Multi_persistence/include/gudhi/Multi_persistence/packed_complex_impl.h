@@ -13,7 +13,7 @@
  * @file packed_complex_impl.h
  * @author David Loiseaux
  * @brief Storage owner of @ref Gudhi::multi_persistence::Multi_parameter_filtered_complex. Included by
- * gudhi/Multi_parameter_filtered_complex.h in the header-only profile and by the runtime owner in the compiled profile.
+ * gudhi/Multi_parameter_filtered_complex.h.
  */
 
 #ifndef GUDHI_MULTI_PERSISTENCE_PACKED_COMPLEX_IMPL_H_
@@ -21,7 +21,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -151,18 +150,7 @@ struct Grade_layout {
 };
 inline constexpr Cell_id missing_rank = std::numeric_limits<Cell_id>::max();
 inline constexpr Chain_offset max_axis_length = static_cast<Chain_offset>(std::numeric_limits<Grade_index>::max()) + 1;
-// Topology and grade tokens. Header-only: unique within one linked image. Compiled: owned by the runtime owner.
-GUDHI_MULTI_PERSISTENCE_INLINE std::uint64_t new_identity() {
-  static std::atomic<std::uint64_t> next_identity{1};
-  auto id = next_identity.load(std::memory_order_relaxed);
-  for (;;) {
-    if (id == std::numeric_limits<std::uint64_t>::max())
-      throw std::overflow_error("Native snapshot identity space exhausted.");
-    if (next_identity.compare_exchange_weak(id, id + 1, std::memory_order_relaxed)) return id;
-  }
-}
-
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t checked_product(std::size_t a, std::size_t b) {
+inline std::size_t checked_product(std::size_t a, std::size_t b) {
   if (b && a > std::numeric_limits<std::size_t>::max() / b)
     throw std::overflow_error("Packed grade allocation size overflows size_t.");
   auto size = a * b;
@@ -171,14 +159,14 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::size_t checked_product(std::size_t a, std::s
   return size;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void check_axes(std::span<const Chain_offset> axes) {
+inline void check_axes(std::span<const Chain_offset> axes) {
   if (axes.empty()) throw std::invalid_argument("num_parameters must be positive.");
   for (auto length : axes) {
     if (length > max_axis_length) throw std::overflow_error("Finite axis length exceeds the int32 grade-code range.");
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void check_offsets(std::span<const Chain_offset> offsets, std::size_t rows,
+inline void check_offsets(std::span<const Chain_offset> offsets, std::size_t rows,
                                                   std::size_t count, const char* name) {
   if (rows == std::numeric_limits<std::size_t>::max() || offsets.size() != rows + 1)
     throw std::invalid_argument(std::string(name) + " must have one more entry than the cell count.");
@@ -190,21 +178,21 @@ GUDHI_MULTI_PERSISTENCE_INLINE void check_offsets(std::span<const Chain_offset> 
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void check_code(Grade_index code, Chain_offset axis_length) {
+inline void check_code(Grade_index code, Chain_offset axis_length) {
   if (code == -1 || code == -2) return;
   if (code < 0) throw std::invalid_argument("Invalid negative grade code; only -1 and -2 are reserved.");
   if (static_cast<Chain_offset>(code) >= axis_length)
     throw std::invalid_argument("Finite grade code is outside its axis.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE bool code_less(Grade_index a, Grade_index b) {
+inline bool code_less(Grade_index a, Grade_index b) {
   if (a == b) return false;
   if (a == -1 || b == -2) return true;
   if (a == -2 || b == -1) return false;
   return a < b;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE bool code_leq(Grade_index a, Grade_index b) { return a == b || code_less(a, b); }
+inline bool code_leq(Grade_index a, Grade_index b) { return a == b || code_less(a, b); }
 
 template <class F>
 decltype(auto) visit_layout(std::span<const Grade_index> codes, std::size_t parameters, F&& callback) {
@@ -220,7 +208,7 @@ decltype(auto) visit_layout(std::span<const Grade_index> codes, std::size_t para
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> make_topology(
+inline std::shared_ptr<const Packed_topology> make_topology(
     std::vector<Chain_offset> offsets, std::vector<Cell_id> indices, std::vector<Chain_dimension> dimensions,
     bool strict = true) {
   const auto cells = dimensions.size();
@@ -235,7 +223,6 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> make_topol
   }
 
   auto topology = std::make_shared<Packed_topology>();
-  topology->identity = new_identity();
   topology->dimensions = std::move(dimensions);
   topology->boundary_offsets = std::move(offsets);
   topology->boundary_indices = std::move(indices);
@@ -310,7 +297,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> make_topol
   return topology;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> make_topology(
+inline std::shared_ptr<const Packed_topology> make_topology(
     std::span<const Chain_offset> offsets, std::span<const Cell_id> indices,
     std::span<const Chain_dimension> dimensions) {
   if (dimensions.size() > missing_rank)
@@ -321,7 +308,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> make_topol
                        std::vector<Chain_dimension>(dimensions.begin(), dimensions.end()));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void derive_present_cells(Packed_grades& grades) {
+inline void derive_present_cells(Packed_grades& grades) {
   bool absent = false;
   if (grades.storage != Lifetime_storage::OneCritical) {
     for (std::size_t cell = 0; cell < grades.cell_count; ++cell)
@@ -340,7 +327,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void derive_present_cells(Packed_grades& grades) 
         static_cast<std::uint8_t>(grades.cell_corner_offsets[cell] != grades.cell_corner_offsets[cell + 1]);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> make_explicit_grades(
+inline std::shared_ptr<const Packed_grades> make_explicit_grades(
     std::vector<Grade_index> codes, std::size_t rows, std::size_t cells, std::vector<Chain_offset> axes,
     std::optional<std::span<const Chain_offset>> offsets) {
   check_axes(axes);
@@ -351,7 +338,6 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> make_explici
   if (offsets) check_offsets(*offsets, cells, rows, "cell_corner_offsets");
 
   auto grades = std::make_shared<Packed_grades>();
-  grades->identity = new_identity();
   grades->num_parameters = axes.size();
   grades->cell_count = cells;
   grades->scalar = Grade_scalar::Int32;
@@ -421,13 +407,13 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> make_explici
   return grades;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::pair<Chain_offset, Chain_offset> range_of(const Packed_grades& grades,
+inline std::pair<Chain_offset, Chain_offset> range_of(const Packed_grades& grades,
                                                                               Cell_id cell) {
   if (grades.storage == Lifetime_storage::OneCritical) return {cell, static_cast<Chain_offset>(cell) + 1};
   return {grades.cell_corner_offsets[cell], grades.cell_corner_offsets[cell + 1]};
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Grade_index implicit_second(const Packed_grades& grades, Cell_id cell,
+inline Grade_index implicit_second(const Packed_grades& grades, Cell_id cell,
                                                            Chain_offset corner) {
   const auto ordinal = corner - grades.cell_corner_offsets[cell];
   const auto start = static_cast<std::int64_t>(grades.degree_second_starts[cell]);
@@ -446,7 +432,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Grade_index implicit_second(const Packed_grades& 
   return static_cast<Grade_index>(code);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Grade_index code_at(const Packed_grades& grades, Cell_id cell, Chain_offset corner,
+inline Grade_index code_at(const Packed_grades& grades, Cell_id cell, Chain_offset corner,
                                                    std::size_t p) {
   if (grades.storage == Lifetime_storage::DegreeRips)
     return p == 0 ? grades.degree_first_indices[corner] : implicit_second(grades, cell, corner);
@@ -454,7 +440,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Grade_index code_at(const Packed_grades& grades, 
                       [&](auto layout) { return layout.at(corner, p); });
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void check_lifetimes(const Packed_topology& topology, const Packed_grades& grades) {
+inline void check_lifetimes(const Packed_topology& topology, const Packed_grades& grades) {
   auto check = [&](auto value_at) {
     for (std::size_t source = 0; source < topology.dimensions.size(); ++source) {
       const auto source_range = range_of(grades, static_cast<Cell_id>(source));
@@ -608,7 +594,7 @@ void canonicalize_physical(Packed_grades& grades, std::vector<T>& values) {
   values.resize(checked_product(written, p));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Packed_grades copy_grades(Grade_view view) {
+inline Packed_grades copy_grades(Grade_view view) {
   Packed_grades g;
   g.scalar = view.scalar;
   g.encoding = view.encoding;
@@ -674,7 +660,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Packed_grades copy_grades(Grade_view view) {
   return g;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void check_strict_topology(const Packed_topology& t) {
+inline void check_strict_topology(const Packed_topology& t) {
   const auto cells = t.dimensions.size();
   for (auto dimension : t.dimensions)
     if (dimension < 0) throw std::invalid_argument("Indexed homological dimensions must be nonnegative.");
@@ -702,8 +688,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void check_strict_topology(const Packed_topology&
     touched.clear();
   }
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> publish_grades(Packed_grades g,
-                                                                                   const Packed_topology& topology) {
+inline std::shared_ptr<const Packed_grades> publish_grades(Packed_grades g, const Packed_topology& topology) {
   if (g.cell_count != topology.dimensions.size()) throw std::invalid_argument("Grade and topology cell counts differ.");
   g.is_kcritical = g.storage != Lifetime_storage::OneCritical;
   if (g.encoding == Grade_encoding::Indexed) {
@@ -747,8 +732,14 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> publish_grad
     std::visit([&](auto& values) { canonicalize_physical(g, values); }, g.physical_values);
   }
   derive_present_cells(g);
-  g.identity = new_identity();
   return std::make_shared<const Packed_grades>(std::move(g));
+}
+
+// The seeded empty root of Multi_parameter_filtered_complex(): fresh owners on every call.
+inline Multi_parameter_filtered_complex seeded_empty() {
+  Packed_topology topology;
+  topology.boundary_offsets = {0};
+  return Multi_parameter_filtered_complex::from_owned(std::move(topology), Packed_grades{});
 }
 }  // namespace detail::packed_storage
 
@@ -756,52 +747,29 @@ template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(std::span<const std::vector<Cell_id>> boundaries,
                                                                    std::span<const Chain_dimension> dimensions,
                                                                    const std::vector<std::vector<Scalar>>& lifetimes,
-                                                                   std::optional<std::size_t> width) {
-  *this = detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width);
-}
+                                                                   std::optional<std::size_t> width)
+    : Multi_parameter_filtered_complex(
+          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     std::span<const std::vector<Cell_id>> boundaries, std::span<const Chain_dimension> dimensions,
-    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes, std::optional<std::size_t> width) {
-  *this = detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width);
-}
+    const std::vector<std::vector<std::vector<Scalar>>>& lifetimes, std::optional<std::size_t> width)
+    : Multi_parameter_filtered_complex(
+          detail::packed_storage::build_physical_ranges(boundaries, dimensions, lifetimes, width)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view topology,
                                                                    const std::vector<std::vector<Scalar>>& lifetimes,
-                                                                   std::optional<std::size_t> width) {
-  *this = detail::packed_storage::build_physical_ranges(detail::packed_storage::Boundary_rows{topology},
-                                                        topology.dimensions, lifetimes, width);
-}
+                                                                   std::optional<std::size_t> width)
+    : Multi_parameter_filtered_complex(detail::packed_storage::build_physical_ranges(
+          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width)) {}
 template <class Scalar>
 Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     Topology_view topology, const std::vector<std::vector<std::vector<Scalar>>>& lifetimes,
-    std::optional<std::size_t> width) {
-  *this = detail::packed_storage::build_physical_ranges(detail::packed_storage::Boundary_rows{topology},
-                                                        topology.dimensions, lifetimes, width);
-}
+    std::optional<std::size_t> width)
+    : Multi_parameter_filtered_complex(detail::packed_storage::build_physical_ranges(
+          detail::packed_storage::Boundary_rows{topology}, topology.dimensions, lifetimes, width)) {}
 
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-// Pairs the extern template declarations of gudhi/Multi_parameter_filtered_complex.h.
-#define GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS(Scalar)                              \
-  template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(             \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,             \
-      const std::vector<std::vector<Scalar>>&, std::optional<std::size_t>);                \
-  template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(             \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,             \
-      const std::vector<std::vector<std::vector<Scalar>>>&, std::optional<std::size_t>);   \
-  template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(             \
-      Topology_view, const std::vector<std::vector<Scalar>>&, std::optional<std::size_t>); \
-  template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(             \
-      Topology_view, const std::vector<std::vector<std::vector<Scalar>>>&, std::optional<std::size_t>);
-
-GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS(std::int32_t)
-GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS(std::int64_t)
-GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS(float)
-GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS(double)
-#undef GUDHI_INSTANTIATE_PHYSICAL_RANGE_CONSTRUCTORS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-
-GUDHI_MULTI_PERSISTENCE_INLINE std::span<const Cell_id> Packed_topology::cells_of_degree(Chain_dimension degree) const {
+inline std::span<const Cell_id> Packed_topology::cells_of_degree(Chain_dimension degree) const {
   const auto found = std::lower_bound(degree_values.begin(), degree_values.end(), degree);
   if (found == degree_values.end() || *found != degree) return {};
   const auto local = static_cast<std::size_t>(found - degree_values.begin());
@@ -810,7 +778,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::span<const Cell_id> Packed_topology::cells_o
                static_cast<std::size_t>(degree_offsets[local + 1] - degree_offsets[local]));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
+inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     std::span<const Chain_offset> boundary_offsets, std::span<const Cell_id> boundary_indices,
     std::span<const Chain_dimension> dimensions, std::span<const Grade_index> grade_indices, std::size_t grade_rows,
     std::span<const Chain_offset> axis_lengths, std::optional<std::span<const Chain_offset>> cell_corner_offsets,
@@ -827,11 +795,11 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex::Multi_parameter
   detail::packed_storage::check_lifetimes(*topology_, *grades_);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
+inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(
     std::shared_ptr<const Packed_topology> topology, std::shared_ptr<const Packed_grades> grades)
     : topology_(std::move(topology)), grades_(std::move(grades)) {}
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_owned(
+inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_owned(
     std::vector<Chain_offset> boundary_offsets, std::vector<Cell_id> boundary_indices,
     std::vector<Chain_dimension> dimensions, std::vector<Grade_index> grade_indices,
     std::vector<Chain_offset> axis_lengths, int coefficient_field) {
@@ -849,7 +817,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_
   return Multi_parameter_filtered_complex(std::move(topology), std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_degree_rips(
+inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_degree_rips(
     std::span<const Chain_offset> boundary_offsets, std::span<const Cell_id> boundary_indices,
     std::span<const Chain_dimension> dimensions, std::span<const Grade_index> first_axis_indices,
     std::span<const Chain_offset> cell_corner_offsets, std::span<const Grade_index> second_axis_starts,
@@ -864,7 +832,6 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_
     throw std::invalid_argument("Implicit degree-axis starts and steps must have one entry per cell.");
   auto topology = detail::packed_storage::make_topology(boundary_offsets, boundary_indices, dimensions);
   auto grades = std::make_shared<Packed_grades>();
-  grades->identity = detail::packed_storage::new_identity();
   grades->num_parameters = 2;
   grades->cell_count = dimensions.size();
   grades->scalar = Grade_scalar::Int32;
@@ -890,65 +857,57 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_
   return Multi_parameter_filtered_complex(std::move(topology), std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE const Packed_topology& Multi_parameter_filtered_complex::topology() const {
+inline const Packed_topology& Multi_parameter_filtered_complex::topology() const {
   return *topology_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE const Packed_grades& Multi_parameter_filtered_complex::grades() const {
+inline const Packed_grades& Multi_parameter_filtered_complex::grades() const {
   return *grades_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_topology> Multi_parameter_filtered_complex::topology_owner()
+inline std::shared_ptr<const Packed_topology> Multi_parameter_filtered_complex::topology_owner()
     const {
   return topology_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Packed_grades> Multi_parameter_filtered_complex::grade_owner()
+inline std::shared_ptr<const Packed_grades> Multi_parameter_filtered_complex::grade_owner()
     const {
   return grades_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t Multi_parameter_filtered_complex::num_cells() const {
+inline std::size_t Multi_parameter_filtered_complex::num_cells() const {
   return topology_->dimensions.size();
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t Multi_parameter_filtered_complex::num_parameters() const {
+inline std::size_t Multi_parameter_filtered_complex::num_parameters() const {
   return grades_->num_parameters;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE int Multi_parameter_filtered_complex::coefficient_field() const { return 2; }
+inline int Multi_parameter_filtered_complex::coefficient_field() const { return 2; }
 
-GUDHI_MULTI_PERSISTENCE_INLINE bool Multi_parameter_filtered_complex::is_kcritical() const {
+inline bool Multi_parameter_filtered_complex::is_kcritical() const {
   return grades_->is_kcritical;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Lifetime_storage Multi_parameter_filtered_complex::storage_kind() const {
+inline Lifetime_storage Multi_parameter_filtered_complex::storage_kind() const {
   return grades_->storage;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::span<const std::uint8_t> Multi_parameter_filtered_complex::present_cells() const {
+inline std::span<const std::uint8_t> Multi_parameter_filtered_complex::present_cells() const {
   return grades_->present_cells;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::uint64_t Multi_parameter_filtered_complex::topology_token() const {
-  return topology_->identity;
-}
-
-GUDHI_MULTI_PERSISTENCE_INLINE std::uint64_t Multi_parameter_filtered_complex::grade_token() const {
-  return grades_->identity;
-}
-
-GUDHI_MULTI_PERSISTENCE_INLINE bool Multi_parameter_filtered_complex::shares_topology(
+inline bool Multi_parameter_filtered_complex::shares_topology(
     const Multi_parameter_filtered_complex& other) const {
   return topology_ == other.topology_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::pair<Chain_offset, Chain_offset> Multi_parameter_filtered_complex::corner_range(
+inline std::pair<Chain_offset, Chain_offset> Multi_parameter_filtered_complex::corner_range(
     Cell_id cell) const {
   if (cell >= num_cells()) throw std::out_of_range("Cell ID is outside the stored basis.");
   return detail::packed_storage::range_of(*grades_, cell);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Grade_index Multi_parameter_filtered_complex::grade(Chain_offset corner,
+inline Grade_index Multi_parameter_filtered_complex::grade(Chain_offset corner,
                                                                                    std::size_t parameter) const {
   if (grades_->encoding != Grade_encoding::Indexed)
     throw std::logic_error("grade() addresses indexed codes; physical values require their exact typed view.");
@@ -963,29 +922,30 @@ GUDHI_MULTI_PERSISTENCE_INLINE Grade_index Multi_parameter_filtered_complex::gra
   return detail::packed_storage::code_at(*grades_, cell, corner, parameter);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE bool Multi_parameter_filtered_complex::has_empty_lifetime(Cell_id cell) const {
+inline bool Multi_parameter_filtered_complex::has_empty_lifetime(Cell_id cell) const {
   auto [first, last] = corner_range(cell);
   return first == last;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex::Multi_parameter_filtered_complex() {
-  Packed_topology t;
-  t.boundary_offsets = {0};
-  *this = from_owned(std::move(t), Packed_grades{});
-}
+inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex()
+    : Multi_parameter_filtered_complex(detail::packed_storage::seeded_empty()) {}
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view t,
-                                                                                                  Grade_view g,
-                                                                                                  int field) {
+namespace detail::packed_storage {
+inline Packed_topology copy_topology(Topology_view t) {
   Packed_topology topology;
   topology.boundary_offsets.assign(t.boundary_offsets.begin(), t.boundary_offsets.end());
   topology.boundary_indices.assign(t.boundary_cell_ids.begin(), t.boundary_cell_ids.end());
   topology.dimensions.assign(t.dimensions.begin(), t.dimensions.end());
-  *this = from_owned(std::move(topology), detail::packed_storage::copy_grades(g), field);
+  return topology;
 }
+}  // namespace detail::packed_storage
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
-Multi_parameter_filtered_complex::from_owned(Packed_topology t, Packed_grades g, int field) {
+inline Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(Topology_view t, Grade_view g, int field)
+    : Multi_parameter_filtered_complex(from_owned(detail::packed_storage::copy_topology(t),
+                                                  detail::packed_storage::copy_grades(g), field)) {}
+
+inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::from_owned(Packed_topology t, Packed_grades g,
+                                                                                     int field) {
   if (field != 2) throw std::invalid_argument("Packed complexes support F2 only.");
   const bool strict = g.encoding == Grade_encoding::Indexed;
   auto topology = detail::packed_storage::make_topology(std::move(t.boundary_offsets), std::move(t.boundary_indices),
@@ -994,10 +954,10 @@ Multi_parameter_filtered_complex::from_owned(Packed_topology t, Packed_grades g,
   return Multi_parameter_filtered_complex(std::move(topology), std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Topology_view Multi_parameter_filtered_complex::topology_view() const {
+inline Topology_view Multi_parameter_filtered_complex::topology_view() const {
   return {topology_->boundary_offsets, topology_->boundary_indices, topology_->dimensions};
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Grade_view Multi_parameter_filtered_complex::grade_view() const {
+inline Grade_view Multi_parameter_filtered_complex::grade_view() const {
   Grade_view v{grades_->scalar,
                grades_->encoding,
                grades_->storage,
@@ -1031,48 +991,48 @@ GUDHI_MULTI_PERSISTENCE_INLINE Grade_view Multi_parameter_filtered_complex::grad
   }
   return v;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::shared_ptr<const Multi_parameter_filtered_complex>
+inline std::shared_ptr<const Multi_parameter_filtered_complex>
 Multi_parameter_filtered_complex::snapshot_owner() const {
   return std::make_shared<const Multi_parameter_filtered_complex>(*this);
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t Multi_parameter_filtered_complex::get_number_of_cycle_generators() const {
+inline std::size_t Multi_parameter_filtered_complex::get_number_of_cycle_generators() const {
   return num_cells();
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t Multi_parameter_filtered_complex::get_number_of_parameters() const {
+inline std::size_t Multi_parameter_filtered_complex::get_number_of_parameters() const {
   return num_parameters();
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Chain_dimension Multi_parameter_filtered_complex::get_max_dimension() const {
+inline Chain_dimension Multi_parameter_filtered_complex::get_max_dimension() const {
   return topology_->degree_values.empty() ? nullDimension : topology_->degree_values.back();
 }
-GUDHI_MULTI_PERSISTENCE_INLINE bool Multi_parameter_filtered_complex::is_ordered_by_dimension() const {
+inline bool Multi_parameter_filtered_complex::is_ordered_by_dimension() const {
   return std::is_sorted(topology_->dimensions.begin(), topology_->dimensions.end());
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::span<const Chain_dimension> Multi_parameter_filtered_complex::get_dimensions()
+inline std::span<const Chain_dimension> Multi_parameter_filtered_complex::get_dimensions()
     const {
   return topology_->dimensions;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::with_grades(Grade_view replacement) const {
   if (replacement.encoding == Grade_encoding::Indexed && grades_->encoding != Grade_encoding::Indexed)
     detail::packed_storage::check_strict_topology(*topology_);
   auto grades = detail::packed_storage::publish_grades(detail::packed_storage::copy_grades(replacement), *topology_);
   return Multi_parameter_filtered_complex(topology_, std::move(grades));
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::with_grades(std::span<const Grade_index> grade_indices, std::size_t grade_rows,
                                               std::optional<std::span<const Chain_offset>> cell_corner_offsets) const {
   if (grades_->encoding != Grade_encoding::Indexed)
     throw std::invalid_argument("Indexed grade replacement requires an indexed snapshot or a full Grade_view.");
   if (grade_indices.size() != detail::packed_storage::checked_product(grade_rows, num_parameters()))
     throw std::invalid_argument("grade_indices shape does not match its parameter schema.");
-  auto grades =
-      detail::packed_storage::make_explicit_grades(std::vector<Grade_index>(grade_indices.begin(), grade_indices.end()),
-                                                   grade_rows, num_cells(), grades_->axis_lengths, cell_corner_offsets);
+  auto grades = detail::packed_storage::make_explicit_grades(
+      std::vector<Grade_index>(grade_indices.begin(), grade_indices.end()), grade_rows, num_cells(),
+      grades_->axis_lengths, cell_corner_offsets);
   detail::packed_storage::check_lifetimes(*topology_, *grades);
   return Multi_parameter_filtered_complex(topology_, std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
+inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
     const std::vector<std::span<const Grade_index>>& axis_maps, std::span<const Chain_offset> new_axis_lengths) const {
   if (grades_->encoding != Grade_encoding::Indexed)
     throw std::invalid_argument("Axis remapping addresses indexed grade codes.");
@@ -1092,7 +1052,6 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_
   }
   if (storage_kind() == Lifetime_storage::DegreeRips) {
     auto grades = std::make_shared<Packed_grades>();
-    grades->identity = detail::packed_storage::new_identity();
     grades->num_parameters = 2;
     grades->cell_count = num_cells();
     grades->scalar = Grade_scalar::Int32;
@@ -1172,7 +1131,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex Multi_parameter_
   return Multi_parameter_filtered_complex(topology_, std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::materialize_corners() const {
   if (grades_->encoding == Grade_encoding::Physical && grades_->storage == Lifetime_storage::DegreeRips) {
     Packed_grades replacement = *grades_;
@@ -1207,13 +1166,13 @@ Multi_parameter_filtered_complex::materialize_corners() const {
       codes[corner * 2 + 1] = detail::packed_storage::implicit_second(*grades_, static_cast<Cell_id>(cell), corner);
     }
   }
-  auto grades =
-      detail::packed_storage::make_explicit_grades(std::move(codes), rows, num_cells(), grades_->axis_lengths,
-                                                   std::span<const Chain_offset>(grades_->cell_corner_offsets));
+  auto grades = detail::packed_storage::make_explicit_grades(
+      std::move(codes), rows, num_cells(), grades_->axis_lengths,
+      std::span<const Chain_offset>(grades_->cell_corner_offsets));
   return Multi_parameter_filtered_complex(topology_, std::move(grades));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::int64_t Multi_parameter_filtered_complex::euler_at(
+inline std::int64_t Multi_parameter_filtered_complex::euler_at(
     std::span<const Grade_index> query) const {
   if (grades_->encoding != Grade_encoding::Indexed)
     throw std::invalid_argument("Euler code queries require indexed grades.");
@@ -1239,7 +1198,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::int64_t Multi_parameter_filtered_complex::eu
   return count;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::vector<std::int64_t> Multi_parameter_filtered_complex::euler_grid(
+inline std::vector<std::int64_t> Multi_parameter_filtered_complex::euler_grid(
     const std::vector<std::span<const Grade_index>>& axis_codes) const {
   if (grades_->encoding != Grade_encoding::Indexed)
     throw std::invalid_argument("Euler code grids require indexed grades.");
@@ -1266,7 +1225,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::vector<std::int64_t> Multi_parameter_filtere
 }
 
 namespace detail::packed_storage {
-GUDHI_MULTI_PERSISTENCE_INLINE Packed_grades grade_metadata(const Packed_grades& g) {
+inline Packed_grades grade_metadata(const Packed_grades& g) {
   Packed_grades result;
   result.scalar = g.scalar;
   result.encoding = g.encoding;
@@ -1306,7 +1265,7 @@ T convert_coordinate(U value) {
 }
 }  // namespace detail::packed_storage
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::astype(Grade_scalar scalar) const {
   if (grades_->encoding == Grade_encoding::Indexed) {
     if (scalar != Grade_scalar::Int32) throw std::invalid_argument("Indexed storage always uses int32 codes.");
@@ -1357,7 +1316,7 @@ Multi_parameter_filtered_complex::astype(Grade_scalar scalar) const {
                                           detail::packed_storage::publish_grades(std::move(replacement), *topology_));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::normalize(std::span<const double> translation, std::span<const double> scale) const {
   if (grades_->encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed normalization belongs to the caller-owned coordinate grid.");
@@ -1557,7 +1516,7 @@ Packed_grades coarsen_payload(const Packed_grades& original, std::span<const Num
 }
 }  // namespace detail::packed_storage
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::coarsen(const std::vector<std::vector<double>>& grid, bool coordinate) const {
   std::vector<Numeric_axis_view> views;
   views.reserve(grid.size());
@@ -1565,7 +1524,7 @@ Multi_parameter_filtered_complex::coarsen(const std::vector<std::vector<double>>
   return coarsen(std::span<const Numeric_axis_view>(views), coordinate);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::coarsen(std::span<const Numeric_axis_view> grid, bool coordinate) const {
   if (grades_->encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed coarsening uses the named axis remap operation.");
@@ -1700,7 +1659,7 @@ void exact_axis(const std::vector<T>& values, std::size_t parameters, std::size_
 }
 }  // namespace detail::packed_storage
 
-GUDHI_MULTI_PERSISTENCE_INLINE
+inline
 std::pair<Multi_parameter_filtered_complex, std::vector<decltype(Packed_grades::physical_values)>>
 Multi_parameter_filtered_complex::coarsen_exact() const {
   if (grades_->encoding != Grade_encoding::Physical)
@@ -1728,12 +1687,11 @@ Multi_parameter_filtered_complex::coarsen_exact() const {
       grades_->physical_values);
   // A strictly increasing map keeps the published (sorted, minimal) corner rows canonical: no re-minimization.
   detail::packed_storage::derive_present_cells(replacement);
-  replacement.identity = detail::packed_storage::new_identity();
   return {Multi_parameter_filtered_complex(topology_, std::make_shared<const Packed_grades>(std::move(replacement))),
           std::move(axes)};
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
+inline Multi_parameter_filtered_complex
 Multi_parameter_filtered_complex::nondecreasing() const {
   if (grades_->encoding == Grade_encoding::Indexed)
     return *this;  // Published indexed lifetimes already satisfy inclusion.
@@ -1814,7 +1772,7 @@ Multi_parameter_filtered_complex::nondecreasing() const {
                                           detail::packed_storage::publish_grades(std::move(replacement), *topology_));
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Chain_edit_result
+inline Chain_edit_result
 Multi_parameter_filtered_complex::permute(std::span<const Cell_id> permutation) const {
   if (permutation.size() > num_cells()) throw std::invalid_argument("Permutation exceeds the stored basis.");
   Chain_edit_result result{*this, {}, {}};
@@ -1894,7 +1852,7 @@ Multi_parameter_filtered_complex::permute(std::span<const Cell_id> permutation) 
   return result;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Cell_id> Multi_parameter_filtered_complex::colex_order() const {
+inline std::vector<Cell_id> Multi_parameter_filtered_complex::colex_order() const {
   if (grades_->encoding == Grade_encoding::Physical && storage_kind() == Lifetime_storage::DegreeRips)
     return materialize_corners().colex_order();
   std::vector<Cell_id> permutation(num_cells());
@@ -1926,10 +1884,10 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Cell_id> Multi_parameter_filtered_com
         grades_->physical_values);
   return permutation;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Chain_edit_result Multi_parameter_filtered_complex::colex() const {
+inline Chain_edit_result Multi_parameter_filtered_complex::colex() const {
   return permute(colex_order());
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Chain_edit_result
+inline Chain_edit_result
 Multi_parameter_filtered_complex::prune(Chain_dimension dimension) const {
   std::vector<Cell_id> retained;
   if (is_ordered_by_dimension()) {
@@ -1941,7 +1899,7 @@ Multi_parameter_filtered_complex::prune(Chain_dimension dimension) const {
   }
   return permute(retained);
 }
-GUDHI_MULTI_PERSISTENCE_INLINE bool operator==(const Multi_parameter_filtered_complex& a,
+inline bool operator==(const Multi_parameter_filtered_complex& a,
                                                const Multi_parameter_filtered_complex& b) {
   const auto& x = a.topology();
   const auto& y = b.topology();

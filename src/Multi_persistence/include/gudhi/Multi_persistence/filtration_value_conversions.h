@@ -29,18 +29,7 @@
 
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
-namespace Gudhi::multi_filtration {
-template <class StoragePolicy, bool Co, bool Ensure1Criticality>
-class Multi_parameter_filtration_value;
-template <class T>
-class Flat_array_filtration;
-template <class T>
-class Nested_array_filtration;
-template <class T>
-class Degree_bifiltration;
-}  // namespace Gudhi::multi_filtration
 namespace Gudhi::multi_persistence {
 namespace detail {
 template <class T>
@@ -58,20 +47,6 @@ constexpr Grade_scalar grade_scalar() {
 }
 template <class To, class From>
 To convert_grade(From value);
-
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-#define GUDHI_DECLARE_GRADE_CONVERSIONS(To)                         \
-  extern template To convert_grade<To, std::int32_t>(std::int32_t); \
-  extern template To convert_grade<To, std::int64_t>(std::int64_t); \
-  extern template To convert_grade<To, float>(float);               \
-  extern template To convert_grade<To, double>(double);
-
-GUDHI_DECLARE_GRADE_CONVERSIONS(std::int32_t)
-GUDHI_DECLARE_GRADE_CONVERSIONS(std::int64_t)
-GUDHI_DECLARE_GRADE_CONVERSIONS(float)
-GUDHI_DECLARE_GRADE_CONVERSIONS(double)
-#undef GUDHI_DECLARE_GRADE_CONVERSIONS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
 }  // namespace detail
 
 // Adapters materialize numeric values only at interchange boundaries; the chain itself
@@ -85,47 +60,6 @@ Multi_parameter_filtered_complex complex_from_filtration_values(Topology_view to
 template <class Fil>
 std::vector<Fil> physical_filtration_values(const Multi_parameter_filtered_complex& source);
 
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-// Compiled profile: these interchange kernels are instantiated once, by the runtime owner.
-#define GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Storage, OneCritical)                                           \
-  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,                                       \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  extern template Multi_parameter_filtered_complex complex_from_filtration_values(                                   \
-      Topology_view,                                                                                                 \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  extern template std::vector<                                                                                       \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>     \
-  physical_filtration_values<                                                                                        \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>(    \
-      const Multi_parameter_filtered_complex&);
-
-#define GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(Scalar)                    \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, true)    \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, false)   \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Nested_array_filtration, false) \
-  GUDHI_DECLARE_FILTRATION_CONVERSIONS(Scalar, Degree_bifiltration, false)
-
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int32_t)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(std::int64_t)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(float)
-GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS(double)
-#undef GUDHI_DECLARE_SCALAR_FILTRATION_CONVERSIONS
-#undef GUDHI_DECLARE_FILTRATION_CONVERSIONS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-}  // namespace Gudhi::multi_persistence
-
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-#include <gudhi/Multi_parameter_filtration_value.h>
-#include <gudhi/Multi_filtration/Flat_array_filtration.h>
-#include <gudhi/Multi_filtration/Nested_array_filtration.h>
-#include <gudhi/Multi_filtration/Degree_bifiltration.h>
-#endif
-
-namespace Gudhi::multi_persistence {
 namespace detail {
 template <class To, class From>
 To convert_grade(From value) {
@@ -140,19 +74,6 @@ To convert_grade(From value) {
   return static_cast<To>(value);
 }
 
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-#define GUDHI_INSTANTIATE_GRADE_CONVERSIONS(To)              \
-  template To convert_grade<To, std::int32_t>(std::int32_t); \
-  template To convert_grade<To, std::int64_t>(std::int64_t); \
-  template To convert_grade<To, float>(float);               \
-  template To convert_grade<To, double>(double);
-
-GUDHI_INSTANTIATE_GRADE_CONVERSIONS(std::int32_t)
-GUDHI_INSTANTIATE_GRADE_CONVERSIONS(std::int64_t)
-GUDHI_INSTANTIATE_GRADE_CONVERSIONS(float)
-GUDHI_INSTANTIATE_GRADE_CONVERSIONS(double)
-#undef GUDHI_INSTANTIATE_GRADE_CONVERSIONS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
 }  // namespace detail
 
 namespace detail::filtration_conversions {
@@ -176,9 +97,10 @@ Multi_parameter_filtered_complex pack_filtration_values(const Boundaries& bounda
       for (std::size_t p = 0; p < value.num_parameters(); ++p) row.push_back(value(0, p));
     }
     if constexpr (std::is_same_v<Boundaries, Topology_view>)
-      return Multi_parameter_filtered_complex(boundaries, rows);
+      return packed_storage::build_physical_ranges(packed_storage::Boundary_rows{boundaries}, boundaries.dimensions,
+                                                   rows, std::nullopt);
     else
-      return Multi_parameter_filtered_complex(boundaries, dimensions, rows);
+      return packed_storage::build_physical_ranges(boundaries, dimensions, rows, std::nullopt);
   } else {
     std::vector<std::vector<std::vector<Scalar>>> rows;
     rows.reserve(values.size());
@@ -191,11 +113,12 @@ Multi_parameter_filtered_complex pack_filtration_values(const Boundaries& bounda
         for (std::size_t p = 0; p < value.num_parameters(); ++p) row.push_back(value(c, p));
       }
     }
+    const std::size_t width = values.empty() ? 0 : values.front().num_parameters();
     if constexpr (std::is_same_v<Boundaries, Topology_view>)
-      return Multi_parameter_filtered_complex(boundaries, rows, values.empty() ? 0 : values.front().num_parameters());
+      return packed_storage::build_physical_ranges(packed_storage::Boundary_rows{boundaries}, boundaries.dimensions,
+                                                   rows, width);
     else
-      return Multi_parameter_filtered_complex(boundaries, dimensions, rows,
-                                              values.empty() ? 0 : values.front().num_parameters());
+      return packed_storage::build_physical_ranges(boundaries, dimensions, rows, width);
   }
 }
 }  // namespace detail::filtration_conversions
@@ -251,36 +174,6 @@ std::vector<Fil> physical_filtration_values(const Multi_parameter_filtered_compl
   return result;
 }
 
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-#define GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS(Scalar, Storage, OneCritical)                                       \
-  template Multi_parameter_filtered_complex complex_from_filtration_values(                                          \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,                                       \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  template Multi_parameter_filtered_complex complex_from_filtration_values(                                          \
-      Topology_view,                                                                                                 \
-      const std::vector<multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, \
-                                                                           OneCritical>>&);                          \
-  template std::vector<                                                                                              \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>     \
-  physical_filtration_values<                                                                                        \
-      multi_filtration::Multi_parameter_filtration_value<multi_filtration::Storage<Scalar>, false, OneCritical>>(    \
-      const Multi_parameter_filtered_complex&);
-
-#define GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS(Scalar)                    \
-  GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, true)    \
-  GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS(Scalar, Flat_array_filtration, false)   \
-  GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS(Scalar, Nested_array_filtration, false) \
-  GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS(Scalar, Degree_bifiltration, false)
-
-GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS(std::int32_t)
-GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS(std::int64_t)
-GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS(float)
-GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS(double)
-#undef GUDHI_INSTANTIATE_SCALAR_FILTRATION_CONVERSIONS
-#undef GUDHI_INSTANTIATE_FILTRATION_CONVERSIONS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MULTI_PERSISTENCE_FILTRATION_VALUE_CONVERSIONS_H_

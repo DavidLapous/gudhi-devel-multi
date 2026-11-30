@@ -12,8 +12,7 @@
 /**
  * @file projective_cover_kernel_impl.h
  * @author David Loiseaux
- * @brief Owner of the projective-cover kernel, see gudhi/Projective_cover_kernel.h. Included by that header in the
- * header-only profile and by the runtime owner in the compiled profile.
+ * @brief Owner of the projective-cover kernel, see gudhi/Projective_cover_kernel.h. Included by that header.
  */
 
 #ifndef GUDHI_MULTI_PERSISTENCE_PROJECTIVE_COVER_KERNEL_IMPL_H_
@@ -421,7 +420,7 @@ class Numeric_kernel {
 };
 
 }  // namespace detail::projective_cover
-GUDHI_MULTI_PERSISTENCE_INLINE Projective_cover_kernel::Projective_cover_kernel(
+inline Projective_cover_kernel::Projective_cover_kernel(
     const Multi_parameter_filtered_complex &source, Chain_dimension degree, persistence_matrix::Column_types column) {
   if (source.storage_kind() == Lifetime_storage::DegreeRips)
     throw std::invalid_argument("Projective cover requires explicit corners; call materialize_corners().");
@@ -473,7 +472,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Projective_cover_kernel::Projective_cover_kernel(
       throw std::invalid_argument("Invalid projective-cover scalar type.");
   }
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Slicer build_slicer_from_projective_cover_kernel(const Slicer &source,
+inline Slicer build_slicer_from_projective_cover_kernel(const Slicer &source,
                                                                                 Chain_dimension degree) {
   const auto sorted = source.get_filtered_complex().colex().complex;
   return Slicer(Projective_cover_kernel(sorted, degree).create_complex(), source.backend_options(),

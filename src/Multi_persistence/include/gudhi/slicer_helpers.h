@@ -46,7 +46,6 @@
 #include <gudhi/Multi_persistence/utils.h>
 #include <gudhi/Multi_persistence/complex_helpers.h>  // vertex reconstruction moved here in #69
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 // Reexported owners: filtration-value conversions, SCC files and raw-buffer serialization.
 #include <gudhi/Multi_persistence/filtration_value_conversions.h>
 #include <gudhi/Multi_persistence/scc_io.h>
@@ -285,12 +284,11 @@ auto persistence_on_slices(Worker& source, const Slices& slices, bool ignore_inf
 }
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <gudhi/Bitmap_cubical_complex.h>
 
 namespace Gudhi::multi_persistence {
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex
-build_complex_from_bitmap(Grade_view input, const std::vector<unsigned int>& shape) {
+inline Multi_parameter_filtered_complex build_complex_from_bitmap(Grade_view input,
+                                                                  const std::vector<unsigned int>& shape) {
   if (shape.empty() || input.cell_count == 0) return {};
   if (input.encoding != Grade_encoding::Physical || input.storage != Lifetime_storage::OneCritical)
     throw std::invalid_argument("Bitmap requires physical one-critical vertex values.");
@@ -332,7 +330,8 @@ build_complex_from_bitmap(Grade_view input, const std::vector<unsigned int>& sha
       for (auto vertex : vertices[i])
         for (std::size_t p = 0; p < input.num_parameters; ++p)
           values[i][p] = std::max(values[i][p], source[vertex * input.num_parameters + p]);
-    return Multi_parameter_filtered_complex(boundaries, dimensions, values);
+    return detail::packed_storage::build_physical_ranges(std::span<const std::vector<Cell_id>>(boundaries),
+                                                         dimensions, values, std::nullopt);
   };
   switch (input.scalar) {
     case Grade_scalar::Int32:
@@ -347,6 +346,5 @@ build_complex_from_bitmap(Grade_view input, const std::vector<unsigned int>& sha
   throw std::invalid_argument("Invalid bitmap scalar type.");
 }
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MP_SLICER_HELPERS_H_

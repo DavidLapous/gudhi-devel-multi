@@ -22,7 +22,6 @@
 
 #include <gudhi/Multi_persistence/Multi_parameter_filtered_complex_pcoh_interface.h>
 #include <gudhi/Multi_persistence/Persistence_backend_detail.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 
@@ -63,27 +62,26 @@ std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(const B
 
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <gudhi/Persistent_cohomology.h>
 
 namespace Gudhi::multi_persistence {
 
-GUDHI_MULTI_PERSISTENCE_INLINE Persistence_interface_cohomology::Persistence_interface_cohomology(
+inline Persistence_interface_cohomology::Persistence_interface_cohomology(
     const Persistence_interface_cohomology& other)
     : Backend_state(other), interface_(other.interface_, order_) {}
 
-GUDHI_MULTI_PERSISTENCE_INLINE Persistence_interface_cohomology::Persistence_interface_cohomology(
+inline Persistence_interface_cohomology::Persistence_interface_cohomology(
     Persistence_interface_cohomology&& other) noexcept
     : Backend_state(std::move(other)), interface_(std::move(other.interface_), order_) {}
 
-GUDHI_MULTI_PERSISTENCE_INLINE Persistence_interface_cohomology& Persistence_interface_cohomology::operator=(
+inline Persistence_interface_cohomology& Persistence_interface_cohomology::operator=(
     const Persistence_interface_cohomology& other) {
   if (this == &other) return *this;
   Persistence_interface_cohomology copy(other);
   return *this = std::move(copy);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE Persistence_interface_cohomology& Persistence_interface_cohomology::operator=(
+inline Persistence_interface_cohomology& Persistence_interface_cohomology::operator=(
     Persistence_interface_cohomology&& other) noexcept {
   if (this == &other) return *this;
   Backend_state::operator=(std::move(other));
@@ -91,11 +89,11 @@ GUDHI_MULTI_PERSISTENCE_INLINE Persistence_interface_cohomology& Persistence_int
   return *this;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::unique_ptr<Persistence_backend> Persistence_interface_cohomology::clone() const {
+inline std::unique_ptr<Persistence_backend> Persistence_interface_cohomology::clone() const {
   return std::make_unique<Persistence_interface_cohomology>(*this);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::initialize(
+inline void Persistence_interface_cohomology::initialize(
     Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
     std::span<const std::uint8_t> present) {
   if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
@@ -105,7 +103,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::initialize
   compute();
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::update(std::span<const double> arrivals,
+inline void Persistence_interface_cohomology::update(std::span<const double> arrivals,
                                                                              bool ignore_infinite,
                                                                              std::span<const std::uint8_t> present) {
   require_initialized();
@@ -114,7 +112,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::update(std
   compute();
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::reduce(Topology_view topology,
+inline void Persistence_interface_cohomology::reduce(Topology_view topology,
                                                                              Prepared_order_view prepared) {
   if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
   validate_prepared(topology, prepared);
@@ -123,12 +121,12 @@ GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::reduce(Top
   compute();
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::reduce_values(Topology_view topology,
+inline void Persistence_interface_cohomology::reduce_values(Topology_view topology,
                                                                                     std::span<const double> arrivals) {
   initialize(topology, arrivals, true);
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::compute() {
+inline void Persistence_interface_cohomology::compute() {
   interface_.initialize(topology_, order_, degrees_);
   using Cohomology =
       Gudhi::persistent_cohomology::Persistent_cohomology<Multi_parameter_filtered_complex_pcoh_interface,
@@ -152,18 +150,18 @@ GUDHI_MULTI_PERSISTENCE_INLINE void Persistence_interface_cohomology::compute() 
   pairs_valid_ = true;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE const std::vector<Endpoint_pair>& Persistence_interface_cohomology::pairs() {
+inline const std::vector<Endpoint_pair>& Persistence_interface_cohomology::pairs() {
   require_initialized();
   return pair_cache_;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::vector<Cell_id> Persistence_interface_cohomology::representative_cycle(
+inline std::vector<Cell_id> Persistence_interface_cohomology::representative_cycle(
     std::uint64_t, bool) {
   require_initialized();
   throw std::logic_error("The cohomology backend does not provide representative cycles.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(
+inline std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(
     const Backend_options& options) {
   // The matrix form and column policy do not describe this provider and are ignored.
   if (options.kind != Backend_kind::Cohomology)
@@ -173,6 +171,5 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::unique_ptr<Persistence_backend> make_cohomol
 }
 
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MP_PERSISTENCE_INTERFACE_COHOMOLOGY_H_INCLUDED

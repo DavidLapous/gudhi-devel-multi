@@ -22,7 +22,6 @@
 #include <span>
 
 #include <gudhi/Slicer.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source, char* start);
@@ -36,7 +35,6 @@ const char* deserialize_value_from_char_buffer(Slicer& destination, std::span<co
 std::size_t get_serialization_size_of(const Slicer& source);
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -135,7 +133,7 @@ void encode_complex(Buffer& buffer, const Multi_parameter_filtered_complex& sour
   buffer.vector(grades.degree_second_starts);
   buffer.vector(grades.degree_second_steps);
 }
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex decode_complex(Buffer_reader& buffer) {
+inline Multi_parameter_filtered_complex decode_complex(Buffer_reader& buffer) {
   if (buffer.scalar<std::uint32_t>() != 1)
     throw std::invalid_argument("Unsupported packed chain serialization version.");
   const auto field = buffer.scalar<std::int32_t>();
@@ -180,31 +178,31 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex decode_complex(B
   return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades), field);
 }
 }  // namespace detail::slicer_serialization
-GUDHI_MULTI_PERSISTENCE_INLINE char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source,
+inline char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source,
                                                                     char* start) {
   detail::slicer_serialization::Buffer_writer buffer{start};
   detail::slicer_serialization::encode_complex(buffer, source);
   return buffer.current;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(
+inline const char* deserialize_value_from_char_buffer(
     Multi_parameter_filtered_complex& destination, const char* start) {
   detail::slicer_serialization::Buffer_reader buffer{start};
   auto replacement = detail::slicer_serialization::decode_complex(buffer);
   destination = std::move(replacement);
   return buffer.current;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t get_serialization_size_of(const Multi_parameter_filtered_complex& source) {
+inline std::size_t get_serialization_size_of(const Multi_parameter_filtered_complex& source) {
   detail::slicer_serialization::Buffer_sizer buffer;
   detail::slicer_serialization::encode_complex(buffer, source);
   return buffer.size;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE char* serialize_value_to_char_buffer(const Slicer& source, char* start) {
+inline char* serialize_value_to_char_buffer(const Slicer& source, char* start) {
   detail::slicer_serialization::Buffer_writer buffer{start};
   detail::slicer_serialization::encode_complex(buffer, source.get_filtered_complex());
   buffer.vector(source.get_slice());
   return buffer.current;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(Slicer& destination, const char* start) {
+inline const char* deserialize_value_from_char_buffer(Slicer& destination, const char* start) {
   detail::slicer_serialization::Buffer_reader buffer{start};
   auto complex = detail::slicer_serialization::decode_complex(buffer);
   auto slice = buffer.vector<double>();
@@ -213,13 +211,13 @@ GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(Sl
   destination = std::move(replacement);
   return buffer.current;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE std::size_t get_serialization_size_of(const Slicer& source) {
+inline std::size_t get_serialization_size_of(const Slicer& source) {
   detail::slicer_serialization::Buffer_sizer buffer;
   detail::slicer_serialization::encode_complex(buffer, source.get_filtered_complex());
   buffer.vector(source.get_slice());
   return buffer.size;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(
+inline const char* deserialize_value_from_char_buffer(
     Multi_parameter_filtered_complex& destination, std::span<const char> bytes) {
   if (bytes.empty()) throw std::invalid_argument("Empty packed chain serialization payload.");
   detail::slicer_serialization::Buffer_reader buffer{bytes.data(), bytes.data() + bytes.size(), true};
@@ -228,7 +226,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(
   destination = std::move(replacement);
   return buffer.current;
 }
-GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(Slicer& destination,
+inline const char* deserialize_value_from_char_buffer(Slicer& destination,
                                                                               std::span<const char> bytes) {
   if (bytes.empty()) throw std::invalid_argument("Empty slicer serialization payload.");
   detail::slicer_serialization::Buffer_reader buffer{bytes.data(), bytes.data() + bytes.size(), true};
@@ -241,6 +239,5 @@ GUDHI_MULTI_PERSISTENCE_INLINE const char* deserialize_value_from_char_buffer(Sl
   return buffer.current;
 }
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MULTI_PERSISTENCE_SLICER_SERIALIZATION_H_

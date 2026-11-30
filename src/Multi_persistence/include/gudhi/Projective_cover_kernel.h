@@ -22,7 +22,6 @@
 
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/persistence_matrix_options.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 class Slicer;
@@ -45,8 +44,6 @@ class Projective_cover_kernel {
 Slicer build_slicer_from_projective_cover_kernel(const Slicer& source, Chain_dimension degree);
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <gudhi/Multi_persistence/projective_cover_kernel_impl.h>
-#endif
 
 #endif  // GUDHI_MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED

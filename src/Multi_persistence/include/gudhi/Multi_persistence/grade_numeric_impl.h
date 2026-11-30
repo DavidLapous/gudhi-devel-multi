@@ -13,7 +13,7 @@
  * @file grade_numeric_impl.h
  * @author David Loiseaux
  * @brief Owner of the line projection and bounding-box kernels declared in gudhi/Multi_parameter_filtered_complex.h.
- * Included by that header in the header-only profile and by the runtime owner in the compiled profile.
+ * Included by that header.
  */
 
 #ifndef GUDHI_MULTI_PERSISTENCE_GRADE_NUMERIC_IMPL_H_
@@ -207,7 +207,7 @@ void dispatch_bounds(const Multi_parameter_filtered_complex& c, std::span<double
   }
 }
 }  // namespace detail::grade_numeric
-GUDHI_MULTI_PERSISTENCE_INLINE void project_to_line(const Multi_parameter_filtered_complex& c,
+inline void project_to_line(const Multi_parameter_filtered_complex& c,
                                                     std::span<const double> base, std::span<const double> direction,
                                                     std::span<double> output) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
@@ -239,7 +239,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void project_to_line(const Multi_parameter_filter
       break;
   }
 }
-GUDHI_MULTI_PERSISTENCE_INLINE void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower,
+inline void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower,
                                                  std::span<double> upper, bool ignore_infinite) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed bounding boxes require the caller-owned physical coordinate grid.");

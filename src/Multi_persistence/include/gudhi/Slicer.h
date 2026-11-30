@@ -171,8 +171,6 @@ std::pair<Slicer, std::vector<Cell_id>> build_permuted_slicer(const Slicer& sour
 Slicer build_slicer_coarsen_on_grid(const Slicer& source, const std::vector<std::vector<double>>& grid);
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <gudhi/Multi_persistence/query_worker_impl.h>
-#endif
 
 #endif  // GUDHI_MP_SLICER_H_INCLUDED

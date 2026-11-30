@@ -854,6 +854,13 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(owning_worker_lifetimes_and_assignments, Config, l
   const auto topology = retainedSnapshot.topology_view();
   const auto grades = retainedSnapshot.grade_view();
   Slicer moved(std::move(parent));
+  BOOST_CHECK(moved.template get_flat_barcode<false>() == expected);
+  BOOST_CHECK_EQUAL(parent.get_number_of_cycle_generators(), 0);
+  BOOST_CHECK_EQUAL(parent.get_number_of_parameters(), 0);
+  BOOST_CHECK_EQUAL(parent.topology_view().boundary_offsets.size(), 1);
+  BOOST_CHECK_EQUAL(parent.topology_view().boundary_offsets[0], 0);
+  BOOST_CHECK(parent.get_slice().empty());
+  BOOST_CHECK(!parent.persistence_computation_is_initialized());
   moved = Slicer(lifetime_complex(0.5), options, Config::factory());
   BOOST_CHECK(retainedWorker.template get_flat_barcode<false>() == expected);
   BOOST_CHECK_EQUAL(topology.size(), 3);

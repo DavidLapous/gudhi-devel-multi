@@ -22,7 +22,6 @@
 
 #include <gudhi/Slicer.h>
 #include <gudhi/Multi_persistence/filtration_value_conversions.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, Grade_scalar scalar,
@@ -44,7 +43,6 @@ void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int
                               bool strip_comments = false, bool reverse = false);
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <charconv>
 #include <fstream>
 #include <iomanip>
@@ -80,8 +78,8 @@ using Numeric_filtration =
     multi_filtration::Multi_parameter_filtration_value<multi_filtration::Flat_array_filtration<Scalar>, false,
                                                        OneCritical>;
 template <class MultiFiltrationValue>
-Multi_parameter_filtered_complex read_scc(const std::string& inFilePath, bool isRivetCompatible = false,
-                                          bool isReversed = false, int shiftDimensions = 0) {
+Multi_parameter_filtered_complex read_scc(const std::string& inFilePath, bool isRivetCompatible, bool isReversed,
+                                          int shiftDimensions) {
   using Fil = MultiFiltrationValue;
   using Complex = Multi_parameter_filtered_complex;
   using Index = typename Complex::Index;
@@ -381,8 +379,9 @@ void write_scc(const std::string& outFilePath, const Multi_parameter_filtered_co
 
 }  // namespace detail::scc_io
 
-GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex build_complex_from_scc_file(
-    const std::string& path, Grade_scalar scalar, Lifetime_storage storage, bool rivet, bool reverse, int shift) {
+inline Multi_parameter_filtered_complex build_complex_from_scc_file(const std::string& path, Grade_scalar scalar,
+                                                                    Lifetime_storage storage, bool rivet, bool reverse,
+                                                                    int shift) {
   if (storage == Lifetime_storage::DegreeRips)
     throw std::invalid_argument("SCC has no implicit DegreeRips representation.");
   auto read = [&]<class Scalar>() {
@@ -402,7 +401,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE Multi_parameter_filtered_complex build_complex_fr
   }
   throw std::invalid_argument("Invalid SCC scalar type.");
 }
-GUDHI_MULTI_PERSISTENCE_INLINE void write_complex_to_scc_file(const std::string& path,
+inline void write_complex_to_scc_file(const std::string& path,
                                                               const Multi_parameter_filtered_complex& source,
                                                               int degree, bool rivet, bool ignore_last,
                                                               bool strip_comments, bool reverse) {
@@ -422,12 +421,11 @@ GUDHI_MULTI_PERSISTENCE_INLINE void write_complex_to_scc_file(const std::string&
   }
   throw std::invalid_argument("Invalid SCC scalar type.");
 }
-GUDHI_MULTI_PERSISTENCE_INLINE void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int degree,
+inline void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int degree,
                                                              bool rivet, bool ignore_last, bool strip_comments,
                                                              bool reverse) {
   write_complex_to_scc_file(path, source.get_filtered_complex(), degree, rivet, ignore_last, strip_comments, reverse);
 }
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MULTI_PERSISTENCE_SCC_IO_H_

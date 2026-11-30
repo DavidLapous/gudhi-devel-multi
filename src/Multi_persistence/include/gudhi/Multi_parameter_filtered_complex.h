@@ -31,7 +31,6 @@
 #include <vector>
 
 #include <gudhi/Multi_persistence/Chain_views.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence {
 using Grade_index = std::int32_t;
@@ -42,7 +41,6 @@ struct Packed_topology {
   std::vector<Chain_dimension> degree_values;
   std::vector<Chain_offset> degree_offsets;
   std::vector<Cell_id> degree_cell_ids;
-  std::uint64_t identity = 0;
   std::span<const Cell_id> cells_of_degree(Chain_dimension degree) const;
 };
 struct Packed_grades {
@@ -52,7 +50,6 @@ struct Packed_grades {
   std::size_t num_parameters = 0;
   std::size_t cell_count = 0;
   bool is_kcritical = false;
-  std::uint64_t identity = 0;
   std::variant<std::vector<std::int32_t>, std::vector<std::int64_t>, std::vector<float>, std::vector<double>>
       physical_values = std::vector<double>{};
   decltype(physical_values) physical_second_starts = std::vector<double>{};
@@ -74,6 +71,7 @@ class Multi_parameter_filtered_complex {
   using Index = Cell_id;
   using Dimension = Chain_dimension;
   static constexpr Dimension nullDimension = -1;
+  /** Fresh empty snapshot: each call publishes new owners. */
   Multi_parameter_filtered_complex();
   // Borrowed payloads are copied before publication; callers may subsequently mutate them.
   Multi_parameter_filtered_complex(Topology_view topology, Grade_view grades, int coefficient_field = 2);
@@ -132,8 +130,6 @@ class Multi_parameter_filtered_complex {
   bool is_kcritical() const;
   Lifetime_storage storage_kind() const;
   std::span<const std::uint8_t> present_cells() const;
-  std::uint64_t topology_token() const;
-  std::uint64_t grade_token() const;
   std::pair<Chain_offset, Chain_offset> corner_range(Cell_id cell) const;
   Grade_index grade(Chain_offset corner, std::size_t parameter) const;
   bool has_empty_lifetime(Cell_id cell) const;
@@ -168,26 +164,6 @@ class Multi_parameter_filtered_complex {
   std::shared_ptr<const Packed_grades> grades_;
 };
 
-#ifdef GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
-// Compiled profile: physical range construction is instantiated once, by the runtime owner.
-#define GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(Scalar)                                  \
-  extern template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(      \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,             \
-      const std::vector<std::vector<Scalar>>&, std::optional<std::size_t>);                \
-  extern template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(      \
-      std::span<const std::vector<Cell_id>>, std::span<const Chain_dimension>,             \
-      const std::vector<std::vector<std::vector<Scalar>>>&, std::optional<std::size_t>);   \
-  extern template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(      \
-      Topology_view, const std::vector<std::vector<Scalar>>&, std::optional<std::size_t>); \
-  extern template Multi_parameter_filtered_complex::Multi_parameter_filtered_complex(      \
-      Topology_view, const std::vector<std::vector<std::vector<Scalar>>>&, std::optional<std::size_t>);
-
-GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(std::int32_t)
-GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(std::int64_t)
-GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(float)
-GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS(double)
-#undef GUDHI_DECLARE_PHYSICAL_RANGE_CONSTRUCTORS
-#endif  // GUDHI_MULTI_PERSISTENCE_COMPILED_RUNTIME
 struct Chain_edit_result {
   Multi_parameter_filtered_complex complex;
   std::vector<Cell_id> old_to_new;  // Removed cells use UINT32_MAX.
@@ -199,9 +175,7 @@ void bounding_box(const Multi_parameter_filtered_complex&, std::span<double> low
                   bool ignore_infinite = true);
 }  // namespace Gudhi::multi_persistence
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 #include <gudhi/Multi_persistence/packed_complex_impl.h>
 #include <gudhi/Multi_persistence/grade_numeric_impl.h>
-#endif
 
 #endif  // GUDHI_MP_FILTERED_COMPLEX_H_INCLUDED

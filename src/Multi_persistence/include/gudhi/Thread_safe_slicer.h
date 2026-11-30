@@ -48,7 +48,6 @@ struct Persistence_pairs {
   std::vector<std::uint8_t> essential_death_mask;
   std::vector<Chain_dimension> homological_degrees;
   std::vector<std::uint64_t> bar_ids;
-  std::uint64_t query_id = 0;
 };
 
 /**
@@ -58,7 +57,8 @@ struct Persistence_pairs {
  * @brief Native query worker computing the persistence of 1-parameter slices of a packed chain complex.
  *
  * The worker retains an immutable @ref Multi_parameter_filtered_complex snapshot and owns its current slice and
- * persistence state. Copies share the snapshot and clone the query state; see @ref clone and @ref fresh.
+ * persistence state. Copies share the snapshot and clone the query state; see @ref clone and @ref fresh. A moved-from
+ * worker keeps an empty snapshot, without cells or parameters, and no persistence state.
  *
  * Use one worker per concurrent query. The bundled backends keep mutable query state private to each worker;
  * custom backends must do the same. Serialize queries on the same worker, including barcode and cycle calls.
@@ -267,7 +267,8 @@ class Thread_safe_slicer {
   std::vector<double> slice_;
   std::vector<std::uint8_t> active_basis_;
   std::unique_ptr<Persistence_backend> persistence_;
-  std::uint64_t query_id_ = 0;
+  // The immutable empty snapshot a move leaves behind, reached when this worker (or its source) was constructed.
+  const Complex* empty_;
 };
 }  // namespace Gudhi::multi_persistence
 

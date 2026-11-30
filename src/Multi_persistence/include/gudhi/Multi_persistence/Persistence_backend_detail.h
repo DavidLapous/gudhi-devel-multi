@@ -23,7 +23,6 @@
 #include <utility>
 
 #include <gudhi/Multi_persistence/Persistence_backend.h>
-#include <gudhi/Multi_persistence/runtime_profile.h>
 
 namespace Gudhi::multi_persistence::detail {
 
@@ -112,9 +111,8 @@ class Backend_state : public Persistence_backend {
 
 }  // namespace Gudhi::multi_persistence::detail
 
-#if GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 namespace Gudhi::multi_persistence {
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_topology(Topology_view topology) {
+inline void detail::Backend_state::validate_topology(Topology_view topology) {
   if (topology.size() > detail::missing_cell)
     throw std::overflow_error("Stored cell count exceeds the uint32 index range.");
   if (topology.boundary_offsets.size() != topology.size() + 1 || topology.boundary_offsets.front() != 0 ||
@@ -157,7 +155,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_topology(Top
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE std::vector<std::vector<Cell_id>> detail::Backend_state::representative_cycles(
+inline std::vector<std::vector<Cell_id>> detail::Backend_state::representative_cycles(
     bool update, std::optional<Chain_dimension> dimension) {
   require_initialized();
   if (!has_representatives())
@@ -173,11 +171,11 @@ GUDHI_MULTI_PERSISTENCE_INLINE std::vector<std::vector<Cell_id>> detail::Backend
   return result;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::require_initialized() const {
+inline void detail::Backend_state::require_initialized() const {
   if (!initialized_) throw std::logic_error("Persistence must be initialized before this operation.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::require_representative(std::size_t slot, bool update) const {
+inline void detail::Backend_state::require_representative(std::size_t slot, bool update) const {
   if (slot >= pair_cache_.size()) throw std::out_of_range("Barcode slot is outside the current barcode.");
   if (!update && (slot >= representative_valid_.size() || !representative_valid_[slot]))
     throw std::logic_error("Representative cycle is not cached for this query; request update=true first.");
@@ -185,18 +183,18 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::require_representativ
     throw std::overflow_error("GUDHI representative cycles require an active cell count that fits signed int.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::invalidate_results() {
+inline void detail::Backend_state::invalidate_results() {
   pair_cache_.clear();
   representative_valid_.clear();
   pairs_valid_ = false;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::cache_representative(std::size_t slot) {
+inline void detail::Backend_state::cache_representative(std::size_t slot) {
   representative_valid_.resize(pair_cache_.size(), 0);
   representative_valid_[slot] = 1;
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::set_topology(Topology_view topology) {
+inline void detail::Backend_state::set_topology(Topology_view topology) {
   if (initialized_ && same_topology(topology_, topology)) return;
   topology_ = topology;
   // Compact labels prevent provider degree buckets from growing through a huge
@@ -208,7 +206,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::set_topology(Topology
     throw std::overflow_error("GUDHI compact dimension range exceeds signed int.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_prepared(Topology_view topology,
+inline void detail::Backend_state::validate_prepared(Topology_view topology,
                                                                              Prepared_order_view prepared) {
   if (prepared.cell_ids.size() != prepared.equality_groups.size())
     throw std::invalid_argument("Equality groups must have one entry per active ordered cell.");
@@ -234,7 +232,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_prepared(Top
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_presence(std::size_t cells,
+inline void detail::Backend_state::validate_presence(std::size_t cells,
                                                                              std::span<const std::uint8_t> present) {
   if (!present.empty() && present.size() != cells)
     throw std::invalid_argument("The present-cell mask must have one entry per stored cell.");
@@ -242,7 +240,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_presence(std
     if (value > 1) throw std::invalid_argument("The present-cell mask must contain only zero or one.");
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_arrivals(Topology_view topology,
+inline void detail::Backend_state::validate_arrivals(Topology_view topology,
                                                                              std::span<const double> arrivals,
                                                                              bool ignore_infinite,
                                                                              std::span<const std::uint8_t> present) {
@@ -262,7 +260,7 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::validate_arrivals(Top
   }
 }
 
-GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::scalar_order(std::span<const double> arrivals,
+inline void detail::Backend_state::scalar_order(std::span<const double> arrivals,
                                                                         bool ignore_infinite,
                                                                         std::span<const std::uint8_t> present) {
   order_.clear();
@@ -281,6 +279,5 @@ GUDHI_MULTI_PERSISTENCE_INLINE void detail::Backend_state::scalar_order(std::spa
   for (std::size_t rank = 0; rank < order_.size(); ++rank) inverse_[order_[rank]] = static_cast<Cell_id>(rank);
 }
 }  // namespace Gudhi::multi_persistence
-#endif  // GUDHI_MULTI_PERSISTENCE_DEFINITIONS
 
 #endif  // GUDHI_MULTI_PERSISTENCE_PERSISTENCE_BACKEND_DETAIL_H_
