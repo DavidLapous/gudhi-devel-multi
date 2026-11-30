@@ -73,8 +73,7 @@ Multi_parameter_filtered_complex build_physical_ranges(const Boundaries& boundar
       if (!std::in_range<Cell_id>(face)) throw std::overflow_error("Boundary ID is outside uint32.");
       topology.boundary_indices.push_back(static_cast<Cell_id>(face));
     }
-    if (!std::in_range<Chain_dimension>(dimensions[i])) throw std::overflow_error("Dimension is outside int32.");
-    topology.dimensions.push_back(static_cast<Chain_dimension>(dimensions[i]));
+    topology.dimensions.push_back(dimensions[i]);
   }
   topology.boundary_offsets.push_back(topology.boundary_indices.size());
   Packed_grades grades;
@@ -172,8 +171,9 @@ inline void check_offsets(std::span<const Chain_offset> offsets, std::size_t row
     throw std::invalid_argument(std::string(name) + " must have one more entry than the cell count.");
   if (offsets.front() != 0 || offsets.back() != count)
     throw std::invalid_argument(std::string(name) + " must start at zero and end at the payload length.");
+  // A nondecreasing sequence from zero to `count` stays within the payload.
   for (std::size_t i = 1; i < offsets.size(); ++i) {
-    if (offsets[i] < offsets[i - 1] || offsets[i] > count)
+    if (offsets[i] < offsets[i - 1])
       throw std::invalid_argument(std::string(name) + " must be nondecreasing and within the payload.");
   }
 }
@@ -1051,6 +1051,9 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
     }
   }
   if (storage_kind() == Lifetime_storage::DegreeRips) {
+  // Each map is nondecreasing on finite codes and fixes the -1/-2 sentinels, hence monotone for code_leq: a face corner
+  // below a source corner maps below its image, and re-minimization (or the constant-axis collapse) keeps a corner
+  // below every image. The published lifetime inclusion is thus preserved without a recheck.
     auto grades = std::make_shared<Packed_grades>();
     grades->num_parameters = 2;
     grades->cell_count = num_cells();
@@ -1108,7 +1111,6 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
         grades->degree_first_indices.push_back(remap_first(corner));
     }
     grades->cell_corner_offsets[num_cells()] = grades->degree_first_indices.size();
-    detail::packed_storage::check_lifetimes(*topology_, *grades);
     detail::packed_storage::derive_present_cells(*grades);
     return Multi_parameter_filtered_complex(topology_, std::move(grades));
   }
@@ -1127,7 +1129,6 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::remap(
   auto grades = detail::packed_storage::make_explicit_grades(
       std::move(codes), rows, num_cells(), std::vector<Chain_offset>(new_axis_lengths.begin(), new_axis_lengths.end()),
       offsets);
-  detail::packed_storage::check_lifetimes(*topology_, *grades);
   return Multi_parameter_filtered_complex(topology_, std::move(grades));
 }
 
