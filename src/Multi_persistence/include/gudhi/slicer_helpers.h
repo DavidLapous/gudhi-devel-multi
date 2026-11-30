@@ -89,32 +89,109 @@ Multi_parameter_filtered_complex build_complex_from_bitmap(const std::vector<Fil
                           {}};
   return build_complex_from_bitmap(values, shape);
 }
+// Packs the tree straight into the published layout. Cell IDs are the stable dimension-major order of
+// complex_simplex_range(); tree keys are left at their traversal indices, as before.
 template <class Fil, class Options>
 Multi_parameter_filtered_complex build_complex_from_simplex_tree(Simplex_tree<Options>& tree) {
-  if (tree.num_simplices() == 0) return {};
-  std::vector<Chain_dimension> dimensions(tree.num_simplices());
-  std::vector<std::vector<Cell_id>> boundaries(tree.num_simplices());
-  std::vector<Fil> values(tree.num_simplices());
-  Cell_id id = 0;
-  for (auto simplex : tree.complex_simplex_range()) {
-    tree.assign_key(simplex, id);
-    dimensions[id++] = tree.dimension(simplex);
-  }
-  std::vector<Cell_id> order(tree.num_simplices()), inverse(tree.num_simplices());
-  std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), [&](Cell_id a, Cell_id b) { return dimensions[a] < dimensions[b]; });
-  for (Cell_id i = 0; i < order.size(); ++i) inverse[order[i]] = i;
-  for (auto simplex : tree.complex_simplex_range()) {
-    const auto index = inverse[tree.key(simplex)];
-    dimensions[index] = tree.dimension(simplex);
+  using Scalar = typename Fil::value_type;
+  constexpr bool one_critical = Fil::ensures_1_criticality();
+  std::vector<typename Simplex_tree<Options>::Simplex_handle> handles;
+  std::vector<Chain_dimension> traversal_dimensions;
+  std::vector<std::size_t> cells_of_dimension;
+  std::size_t corners = 0;
+  auto filtration = [&](auto simplex) -> decltype(auto) {
     if constexpr (std::is_same_v<Fil, typename Options::Filtration_value>)
-      values[index] = tree.filtration(simplex);
+      return tree.filtration(simplex);
     else
-      values[index] = tree.filtration(simplex).template as_type<Fil>();
-    for (auto face : tree.boundary_simplex_range(simplex)) boundaries[index].push_back(inverse[tree.key(face)]);
-    std::sort(boundaries[index].begin(), boundaries[index].end());
+      return tree.filtration(simplex).template as_type<Fil>();
+  };
+  for (auto simplex : tree.complex_simplex_range()) {
+    const Chain_dimension dimension = tree.dimension(simplex);
+    tree.assign_key(simplex, static_cast<Cell_id>(handles.size()));
+    handles.push_back(simplex);
+    traversal_dimensions.push_back(dimension);
+    if (cells_of_dimension.size() <= static_cast<std::size_t>(dimension)) cells_of_dimension.resize(dimension + 1);
+    ++cells_of_dimension[dimension];
+    if constexpr (!one_critical) corners += filtration(simplex).num_generators();
   }
-  return complex_from_filtration_values(boundaries, dimensions, values);
+  const std::size_t cells = handles.size();
+  if (cells == 0) return {};
+  // A q-simplex has q + 1 facets and a vertex none, so the dimension counts fix every CSR offset.
+  std::vector<Cell_id> next_id(cells_of_dimension.size());
+  std::size_t incidences = 0;
+  for (std::size_t dimension = 0, first = 0; dimension < cells_of_dimension.size(); ++dimension) {
+    next_id[dimension] = static_cast<Cell_id>(first);
+    first += cells_of_dimension[dimension];
+    if (dimension) incidences += cells_of_dimension[dimension] * (dimension + 1);
+  }
+  std::vector<Cell_id> id_of_key(cells), key_of_id(cells);
+  for (std::size_t key = 0; key < cells; ++key) {
+    const auto id = next_id[traversal_dimensions[key]]++;
+    id_of_key[key] = id;
+    key_of_id[id] = static_cast<Cell_id>(key);
+  }
+  const std::size_t parameters = filtration(handles[key_of_id[0]]).num_parameters();
+  Packed_topology topology;
+  topology.dimensions.resize(cells);
+  topology.boundary_offsets.resize(cells + 1);
+  topology.boundary_indices.resize(incidences);
+  Packed_grades grades;
+  grades.scalar = detail::grade_scalar<Scalar>();
+  grades.storage = one_critical ? Lifetime_storage::OneCritical : Lifetime_storage::MultiCritical;
+  grades.is_kcritical = !one_critical;
+  grades.num_parameters = parameters;
+  grades.cell_count = cells;
+  if constexpr (one_critical) corners = cells;
+  std::vector<Scalar> payload;
+  if (parameters && corners > payload.max_size() / parameters)
+    throw std::overflow_error("Grade payload exceeds vector capacity.");
+  payload.resize(corners * parameters);
+  if constexpr (!one_critical) grades.cell_corner_offsets.resize(cells + 1);
+  std::size_t incidence = 0, corner = 0;
+  for (std::size_t id = 0; id < cells; ++id) {
+    const auto key = key_of_id[id];
+    const auto simplex = handles[key];
+    const auto dimension = traversal_dimensions[key];
+    topology.dimensions[id] = dimension;
+    topology.boundary_offsets[id] = incidence;
+    if (dimension) incidence += dimension + 1;
+    decltype(auto) value = filtration(simplex);
+    const std::size_t generators = value.num_generators();
+    if (generators && (value.num_parameters() != parameters || (!one_critical && !parameters)))
+      throw std::invalid_argument("All corners must have the inferred nonzero width.");
+    if constexpr (!one_critical) grades.cell_corner_offsets[id] = corner;
+    for (std::size_t g = 0; g < generators; ++g, ++corner)
+      for (std::size_t p = 0; p < parameters; ++p) payload[corner * parameters + p] = value(g, p);
+  }
+  topology.boundary_offsets[cells] = incidence;
+  if constexpr (!one_critical) grades.cell_corner_offsets[cells] = corner;
+  // Depth-first facets: the facet of tau u {w} opposite a vertex v of tau is the w-child of the facet of tau
+  // opposite v, so a q-simplex costs q sibling lookups instead of a descent from its parent per facet. Publication
+  // sorts every row.
+  using Siblings = typename Simplex_tree<Options>::Siblings;
+  const std::size_t stride = cells_of_dimension.size() + 1;
+  std::vector<const Siblings*> facet_children(stride * stride);
+  auto fill = [&](auto& self, const Siblings* siblings, Cell_id parent, std::size_t depth) -> void {
+    const Siblings* const* facets = facet_children.data() + depth * stride;
+    const Siblings** next = facet_children.data() + (depth + 1) * stride;
+    for (auto simplex = siblings->members().begin(); simplex != siblings->members().end(); ++simplex) {
+      const auto id = id_of_key[tree.key(simplex)];
+      next[0] = siblings;
+      if (depth) {
+        auto row = topology.boundary_indices.begin() + topology.boundary_offsets[id];
+        row[0] = parent;
+        for (std::size_t i = 0; i < depth; ++i) {
+          const auto face = facets[i]->find(simplex->first);
+          row[i + 1] = id_of_key[tree.key(face)];
+          next[i + 1] = face->second.children();
+        }
+      }
+      if (tree.has_children(simplex)) self(self, simplex->second.children(), id, depth + 1);
+    }
+  };
+  fill(fill, tree.root(), 0, 0);
+  grades.physical_values = std::move(payload);
+  return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades));
 }
 // Slicer builders: without backend arguments they use the default backend of Slicer(complex); otherwise they take
 // both the options and the typed factory compiling them, as the three-argument Slicer constructor. The former forms

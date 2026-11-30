@@ -564,25 +564,39 @@ void canonicalize_physical(Packed_grades& grades, std::vector<T>& values) {
   scratch.reserve(checked_product(largest, p));
   std::vector<Chain_offset> order(largest);
   Chain_offset written = 0;
+  const auto row_less = [p](const T* a, const T* b) { return std::lexicographical_compare(a, a + p, b, b + p); };
   for (std::size_t cell = 0; cell < grades.cell_count; ++cell) {
     auto first = grades.cell_corner_offsets[cell], last = grades.cell_corner_offsets[cell + 1];
-    scratch.assign(values.begin() + first * p, values.begin() + last * p);
-    order.resize(last - first);
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](auto a, auto b) {
-      return std::lexicographical_compare(scratch.begin() + a * p, scratch.begin() + (a + 1) * p,
-                                          scratch.begin() + b * p, scratch.begin() + (b + 1) * p);
-    });
+    const auto count = static_cast<std::size_t>(last - first);
+    // Strictly increasing rows are already in their unique sorted order and are read in place: every
+    // write position is at or before the row being read.
+    const T* rows = values.data() + first * p;
+    bool sorted = true;
+    for (std::size_t i = 1; i < count && sorted; ++i) sorted = row_less(rows + (i - 1) * p, rows + i * p);
+    if (!sorted) {
+      scratch.assign(values.begin() + first * p, values.begin() + last * p);
+      order.resize(count);
+      std::iota(order.begin(), order.end(), 0);
+      std::sort(order.begin(), order.end(),
+                [&](auto a, auto b) { return row_less(scratch.data() + a * p, scratch.data() + b * p); });
+    }
     const auto start = written;
     grades.cell_corner_offsets[cell] = start;
-    for (auto row : order) {
+    for (std::size_t i = 0; i < count; ++i) {
+      const T* row = sorted ? rows + i * p : scratch.data() + order[i] * p;
       bool dominated = false;
-      for (auto kept = start; kept < written && !dominated; ++kept) {
-        dominated = true;
-        for (std::size_t j = 0; j < p; ++j) dominated &= values[kept * p + j] <= scratch[row * p + j];
+      if (p == 2) {
+        // In lexicographic order every kept corner precedes on the first axis, and kept second
+        // coordinates strictly decrease: only the last kept corner can dominate.
+        dominated = written != start && values[(written - 1) * 2 + 1] <= row[1];
+      } else {
+        for (auto kept = start; kept < written && !dominated; ++kept) {
+          dominated = true;
+          for (std::size_t j = 0; j < p; ++j) dominated &= values[kept * p + j] <= row[j];
+        }
       }
       if (!dominated) {
-        std::copy_n(scratch.begin() + row * p, p, values.begin() + written * p);
+        for (std::size_t j = 0; j < p; ++j) values[written * p + j] = row[j];
         ++written;
       }
     }
