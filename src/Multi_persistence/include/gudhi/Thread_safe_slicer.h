@@ -233,8 +233,6 @@ class Thread_safe_slicer {
   const std::vector<Endpoint_pair>& endpoint_pairs();
   bool same_active_basis(bool ignore_infinite) const;
   void record_active_basis();
-  // A new backend from factory_, checked to keep the worker's vineyard mode.
-  std::unique_ptr<Persistence_backend> fresh_backend() const;
   void require_initialized() const;
   template <typename Value>
   static Value numeric_value(double value) {
@@ -266,7 +264,8 @@ class Thread_safe_slicer {
   // Owner precedes the backend so teardown cannot observe expired topology spans.
   Complex complex_;
   Backend_factory factory_;
-  // Mode of every backend created by factory_, read from the first one; record_active_basis reads it per cell.
+  // Mode of the backends created by factory_, fixed by it and read from the first one; record_active_basis reads it
+  // per cell.
   bool vineyard_;
   std::vector<double> slice_;
   std::vector<std::uint8_t> active_basis_;

@@ -170,22 +170,17 @@ inline void Thread_safe_slicer::record_active_basis() {
     if (vineyard_) active_basis_[cell] = 1;
   }
 }
-inline std::unique_ptr<Persistence_backend> Thread_safe_slicer::fresh_backend() const {
-  auto backend = detail::query_worker::construct_backend(factory_);
-  if (backend->is_vineyard() != vineyard_)
-    throw std::logic_error("Persistence backend factory changed its vineyard mode.");
-  return backend;
-}
 inline void Thread_safe_slicer::initialize_persistence_computation(bool ignore_infinite) {
-  auto replacement = fresh_backend();
+  auto replacement = detail::query_worker::construct_backend(factory_);
   replacement->initialize(complex_.topology_view(), slice_, ignore_infinite, complex_.present_cells());
   persistence_ = std::move(replacement);
   record_active_basis();
 }
 inline void Thread_safe_slicer::update_persistence_computation(bool ignore_infinite) {
   require_initialized();
-  // Vineyard backends keep scalar +infinity arrivals in their present basis whatever ignore_infinite requests; only
-  // empty lifetimes leave it. A changed basis is an explicit activity transition on the same provider, not fallback.
+  // Vineyard backends keep scalar +infinity arrivals in their present basis whatever ignore_infinite requests (see
+  // Persistence_backend::is_vineyard); only empty lifetimes leave it. A changed basis is an explicit activity
+  // transition on the same provider, not fallback.
   if (vineyard_ && !same_active_basis(false)) {
     initialize_persistence_computation(ignore_infinite);
     return;
@@ -203,7 +198,7 @@ inline Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> ord
     if (same_basis && (active_basis_.size() != slice_.size() || !active_basis_[cell])) same_basis = false;
   }
   if (!persistence_ || (vineyard_ && !same_basis)) {
-    auto replacement = fresh_backend();
+    auto replacement = detail::query_worker::construct_backend(factory_);
     replacement->reduce(complex_.topology_view(), {order, groups});
     persistence_ = std::move(replacement);
   } else {
@@ -221,7 +216,7 @@ inline Persistence_pairs Thread_safe_slicer::reduce_values(std::span<const doubl
         complex_.has_empty_lifetime(static_cast<Cell_id>(cell)))
       throw std::invalid_argument("An empty lifetime cannot be active.");
   if (!persistence_ || (vineyard_ && !same_active_basis(true))) {
-    auto replacement = fresh_backend();
+    auto replacement = detail::query_worker::construct_backend(factory_);
     replacement->reduce_values(complex_.topology_view(), slice_);
     persistence_ = std::move(replacement);
   } else {

@@ -45,7 +45,10 @@ class Persistence_backend {
   virtual bool has_representatives() const noexcept = 0;
   // A vineyard backend keeps its barcode slots across updates of a fixed active
   // basis; its owning worker starts a new lifecycle when that basis changes. The
-  // mode is a property of the algorithm, constant over the backend's lifetime.
+  // mode is a property of the algorithm: every backend a factory creates reports
+  // the same mode. A vineyard backend's scalar initialize and update ignore
+  // ignore_infinite and keep +infinity arrivals in that basis (only empty
+  // lifetimes leave it), which the worker relies on to compare bases.
   virtual bool is_vineyard() const noexcept = 0;
   // An empty mask means every cell has a nonempty lifetime. A zero entry always
   // excludes that cell, independently of the provider's legacy infinity policy.
