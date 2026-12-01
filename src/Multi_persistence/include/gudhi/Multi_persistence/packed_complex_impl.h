@@ -1667,19 +1667,20 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::nondec
     return *this;  // Published indexed lifetimes already satisfy inclusion.
   if (grades_->storage == Lifetime_storage::DegreeRips) return materialize_corners().nondecreasing();
   Packed_grades replacement = *grades_;
+  const auto source_topology = topology_view();
   // Process a topological order independent of stable IDs and dimension sign.
   std::vector<std::size_t> indegree(num_cells(), 0);
   std::vector<Cell_id> order;
   order.reserve(num_cells());
   for (std::size_t cell = 0; cell < num_cells(); ++cell)
-    indegree[cell] = topology_view().boundary(static_cast<Cell_id>(cell)).size();
+    indegree[cell] = source_topology.boundary(static_cast<Cell_id>(cell)).size();
   std::vector<Chain_offset> dependent_offsets(num_cells() + 1, 0);
   for (auto face : topology_->boundary_indices) ++dependent_offsets[face + 1];
   std::partial_sum(dependent_offsets.begin(), dependent_offsets.end(), dependent_offsets.begin());
   auto next = dependent_offsets;
   std::vector<Cell_id> dependents(topology_->boundary_indices.size());
   for (std::size_t cell = 0; cell < num_cells(); ++cell)
-    for (auto face : topology_view().boundary(static_cast<Cell_id>(cell)))
+    for (auto face : source_topology.boundary(static_cast<Cell_id>(cell)))
       dependents[next[face]++] = static_cast<Cell_id>(cell);
   for (std::size_t cell = 0; cell < num_cells(); ++cell)
     if (!indegree[cell]) order.push_back(static_cast<Cell_id>(cell));
@@ -1692,7 +1693,7 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::nondec
     const auto p = num_parameters();
     if (!is_kcritical()) {
       for (auto cell : order)
-        for (auto face : topology_view().boundary(cell))
+        for (auto face : source_topology.boundary(cell))
           for (std::size_t j = 0; j < p; ++j)
             if (less(values[cell * p + j], values[face * p + j])) values[cell * p + j] = values[face * p + j];
       return;
@@ -1707,7 +1708,7 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::nondec
     for (auto cell : order) {
       auto [first, last] = corner_range(cell);
       scratch.assign(values.begin() + first * p, values.begin() + last * p);
-      for (auto face : topology_view().boundary(cell)) {
+      for (auto face : source_topology.boundary(cell)) {
         intersection.clear();
         const auto [begin, end] = ranges[face];
         const auto targets = std::span<const T>(repaired).subspan(begin, end - begin);
@@ -1752,13 +1753,14 @@ inline Chain_edit_result Multi_parameter_filtered_complex::permute(std::span<con
       throw std::invalid_argument("Permutation contains an invalid or repeated cell ID.");
     result.old_to_new[permutation[i]] = static_cast<Cell_id>(i);
   }
+  const auto source_topology = topology_view();
   Packed_topology topology;
   topology.boundary_offsets.reserve(permutation.size() + 1);
   topology.dimensions.reserve(permutation.size());
   for (auto cell : permutation) {
     topology.boundary_offsets.push_back(topology.boundary_indices.size());
     topology.dimensions.push_back(topology_->dimensions[cell]);
-    for (auto face : topology_view().boundary(cell))
+    for (auto face : source_topology.boundary(cell))
       if (result.old_to_new[face] != detail::packed_storage::missing_rank)
         topology.boundary_indices.push_back(result.old_to_new[face]);
   }

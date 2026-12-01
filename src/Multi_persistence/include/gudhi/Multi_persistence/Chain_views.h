@@ -95,7 +95,7 @@ struct Grade_view {
   std::span<const Chain_offset> cell_corner_offsets;
   const void* second_axis_starts = nullptr;
   const void* second_axis_steps = nullptr;
-  std::span<const Chain_offset> axis_lengths;
+  std::span<const Chain_offset> axis_lengths = {};
 };
 
 struct Prepared_order_view {
