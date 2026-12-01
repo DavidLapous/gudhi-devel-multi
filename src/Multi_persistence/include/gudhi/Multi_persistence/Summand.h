@@ -144,7 +144,10 @@ class Summand {
     for (Index g = 0; g < birthCorners_.num_generators() && !born; ++g) {
       born = true;
       for (Index p = 0; p < numParam; ++p) {
-        if (!(birthCorners_(g, p) <= begin[p])) { born = false; break; }
+        if (!(birthCorners_(g, p) <= begin[p])) {
+          born = false;
+          break;
+        }
       }
     }
     if (!born) return false;
@@ -321,9 +324,7 @@ class Summand {
    * @param l Line to intersect with. It has to have the same number of coordinates/parameters then the summand.
    * @return The time parameters on the line of the two endpoints as an `std::array<double,2>`.
    */
-  std::array<double, 2> get_bar(const Line<value_type> &l) const {
-    return _get_boundary_aware_bar(l);
-  }
+  std::array<double, 2> get_bar(const Line<value_type> &l) const { return _get_boundary_aware_bar(l); }
 
   /**
    * @brief Adds the given birth and death corners to the summand.
@@ -488,8 +489,8 @@ class Summand {
    * @brief Equality operator.
    */
   friend bool operator==(const Summand &a, const Summand &b) {
-    return a.dimension_ == b.dimension_ && a.upperOpen_ == b.upperOpen_ &&
-           a.birthCorners_ == b.birthCorners_ && a.deathCorners_ == b.deathCorners_;
+    return a.dimension_ == b.dimension_ && a.upperOpen_ == b.upperOpen_ && a.birthCorners_ == b.birthCorners_ &&
+           a.deathCorners_ == b.deathCorners_;
   }
 
   /**
@@ -603,9 +604,9 @@ class Summand {
             const long double velocity = static_cast<long double>(v);
             const long double difference = coordinate - origin;
             // Opposite extreme finite coordinates can overflow before division.
-            const double q = static_cast<double>(
-                !std::isfinite(difference) && std::isfinite(coordinate)
-                    ? coordinate / velocity - origin / velocity : difference / velocity);
+            const double q = static_cast<double>(!std::isfinite(difference) && std::isfinite(coordinate)
+                                                     ? coordinate / velocity - origin / velocity
+                                                     : difference / velocity);
             t = birth ? std::max(t, q) : std::min(t, q);
           }
         }
@@ -616,7 +617,8 @@ class Summand {
     const double birth = project(birthCorners_, true);
     const double death = project(deathCorners_, false);
     return (birth != inf && death != -inf && (upperOpen_ ? birth < death : birth <= death))
-               ? std::array<double, 2>{birth, death} : std::array<double, 2>{inf, inf};
+               ? std::array<double, 2>{birth, death}
+               : std::array<double, 2>{inf, inf};
   }
 
   template <class RandomAccessValueRange, class F>

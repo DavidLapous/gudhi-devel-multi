@@ -178,14 +178,13 @@ inline Multi_parameter_filtered_complex decode_complex(Buffer_reader& buffer) {
   return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades), field);
 }
 }  // namespace detail::slicer_serialization
-inline char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source,
-                                                                    char* start) {
+inline char* serialize_value_to_char_buffer(const Multi_parameter_filtered_complex& source, char* start) {
   detail::slicer_serialization::Buffer_writer buffer{start};
   detail::slicer_serialization::encode_complex(buffer, source);
   return buffer.current;
 }
-inline const char* deserialize_value_from_char_buffer(
-    Multi_parameter_filtered_complex& destination, const char* start) {
+inline const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination,
+                                                      const char* start) {
   detail::slicer_serialization::Buffer_reader buffer{start};
   auto replacement = detail::slicer_serialization::decode_complex(buffer);
   destination = std::move(replacement);
@@ -217,8 +216,8 @@ inline std::size_t get_serialization_size_of(const Slicer& source) {
   buffer.vector(source.get_slice());
   return buffer.size;
 }
-inline const char* deserialize_value_from_char_buffer(
-    Multi_parameter_filtered_complex& destination, std::span<const char> bytes) {
+inline const char* deserialize_value_from_char_buffer(Multi_parameter_filtered_complex& destination,
+                                                      std::span<const char> bytes) {
   if (bytes.empty()) throw std::invalid_argument("Empty packed chain serialization payload.");
   detail::slicer_serialization::Buffer_reader buffer{bytes.data(), bytes.data() + bytes.size(), true};
   auto replacement = detail::slicer_serialization::decode_complex(buffer);
@@ -226,8 +225,7 @@ inline const char* deserialize_value_from_char_buffer(
   destination = std::move(replacement);
   return buffer.current;
 }
-inline const char* deserialize_value_from_char_buffer(Slicer& destination,
-                                                                              std::span<const char> bytes) {
+inline const char* deserialize_value_from_char_buffer(Slicer& destination, std::span<const char> bytes) {
   if (bytes.empty()) throw std::invalid_argument("Empty slicer serialization payload.");
   detail::slicer_serialization::Buffer_reader buffer{bytes.data(), bytes.data() + bytes.size(), true};
   auto complex = detail::slicer_serialization::decode_complex(buffer);

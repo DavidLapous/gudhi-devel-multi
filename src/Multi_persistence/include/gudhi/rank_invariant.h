@@ -447,8 +447,8 @@ inline Signed_measure<I, T> compute_sparse_rank_signed_measure(const Slicer &sli
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
 inline std::pair<std::vector<T>, std::vector<I>> compute_rank_invariant(const Slicer &slicer,
                                                                         const std::vector<U1> &gridShape,
-                                                                        const std::vector<U2> &degrees,
-                                                                        bool ignoreInf, int n_jobs = -1) {
+                                                                        const std::vector<U2> &degrees, bool ignoreInf,
+                                                                        int n_jobs = -1) {
   GUDHI_CHECK(gridShape.size() == slicer.get_number_of_parameters(),
               std::invalid_argument("Invalid rank invariant tensor shape."));
 

@@ -364,8 +364,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(summand_upper_open, T, list_of_tested_variants) {
   std::vector<char> closedBuffer(get_serialization_size_of(closed));
   BOOST_CHECK_EQUAL(openBuffer.size(), closedBuffer.size() + sizeof(typename Summand<T>::Dimension));
   BOOST_CHECK(serialize_value_to_char_buffer(open, openBuffer.data()) == openBuffer.data() + openBuffer.size());
-  BOOST_CHECK(serialize_value_to_char_buffer(closed, closedBuffer.data()) ==
-              closedBuffer.data() + closedBuffer.size());
+  BOOST_CHECK(serialize_value_to_char_buffer(closed, closedBuffer.data()) == closedBuffer.data() + closedBuffer.size());
   Summand<T> copy;
   BOOST_CHECK(deserialize_value_from_char_buffer(copy, openBuffer.data()) == openBuffer.data() + openBuffer.size());
   BOOST_CHECK(copy == open);

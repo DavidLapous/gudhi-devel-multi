@@ -207,9 +207,8 @@ void dispatch_bounds(const Multi_parameter_filtered_complex& c, std::span<double
   }
 }
 }  // namespace detail::grade_numeric
-inline void project_to_line(const Multi_parameter_filtered_complex& c,
-                                                    std::span<const double> base, std::span<const double> direction,
-                                                    std::span<double> output) {
+inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const double> base,
+                            std::span<const double> direction, std::span<double> output) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed projection requires the caller-owned physical coordinate grid.");
   if (base.size() != c.num_parameters() || (!direction.empty() && direction.size() != c.num_parameters()) ||
@@ -239,8 +238,8 @@ inline void project_to_line(const Multi_parameter_filtered_complex& c,
       break;
   }
 }
-inline void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower,
-                                                 std::span<double> upper, bool ignore_infinite) {
+inline void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower, std::span<double> upper,
+                         bool ignore_infinite) {
   if (c.grade_view().encoding != Grade_encoding::Physical)
     throw std::invalid_argument("Indexed bounding boxes require the caller-owned physical coordinate grid.");
   if (lower.size() != c.num_parameters() || upper.size() != c.num_parameters())

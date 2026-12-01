@@ -310,8 +310,8 @@ class Module {
     const bool allDimensions = dimension == get_null_value<Dimension>();
     if (allDimensions && get_max_dimension() == std::numeric_limits<Dimension>::max())
       throw std::overflow_error("Dense barcode degree axis exceeds the native dimension range; select a degree.");
-    const std::size_t numDimensions = allDimensions
-        ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
+    const std::size_t numDimensions =
+        allDimensions ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
     std::vector<std::vector<Bar>> barcode(numDimensions);
     for (const auto &summand : module_) {
       if (dimension == get_null_value<Dimension>() || summand.get_dimension() == dimension) {
@@ -341,8 +341,8 @@ class Module {
     const bool allDimensions = dimension == get_null_value<Dimension>();
     if (allDimensions && get_max_dimension() == std::numeric_limits<Dimension>::max())
       throw std::overflow_error("Dense barcode degree axis exceeds the native dimension range; select a degree.");
-    const std::size_t numDimensions = allDimensions
-        ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
+    const std::size_t numDimensions =
+        allDimensions ? (module_.empty() ? 0 : static_cast<std::size_t>(get_max_dimension()) + 1) : 1;
     std::vector<std::vector<Bar>> barcode(numDimensions);
     for (const auto &l : lines) {
       for (const auto &summand : module_) {

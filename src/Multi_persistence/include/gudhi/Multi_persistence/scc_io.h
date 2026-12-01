@@ -430,10 +430,8 @@ inline Multi_parameter_filtered_complex build_complex_from_scc_file(const std::s
   }
   throw std::invalid_argument("Invalid SCC scalar type.");
 }
-inline void write_complex_to_scc_file(const std::string& path,
-                                                              const Multi_parameter_filtered_complex& source,
-                                                              int degree, bool rivet, bool ignore_last,
-                                                              bool strip_comments, bool reverse) {
+inline void write_complex_to_scc_file(const std::string& path, const Multi_parameter_filtered_complex& source,
+                                      int degree, bool rivet, bool ignore_last, bool strip_comments, bool reverse) {
   auto write = [&]<class Scalar>() {
     detail::scc_io::write_scc<detail::scc_io::Numeric_filtration<Scalar>>(path, source, degree, rivet, ignore_last,
                                                                           strip_comments, reverse);
@@ -450,9 +448,8 @@ inline void write_complex_to_scc_file(const std::string& path,
   }
   throw std::invalid_argument("Invalid SCC scalar type.");
 }
-inline void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int degree,
-                                                             bool rivet, bool ignore_last, bool strip_comments,
-                                                             bool reverse) {
+inline void write_slicer_to_scc_file(const std::string& path, const Slicer& source, int degree, bool rivet,
+                                     bool ignore_last, bool strip_comments, bool reverse) {
   write_complex_to_scc_file(path, source.get_filtered_complex(), degree, rivet, ignore_last, strip_comments, reverse);
 }
 }  // namespace Gudhi::multi_persistence

@@ -184,8 +184,7 @@ inline void detail::Backend_state::set_topology(Topology_view topology) {
     throw std::overflow_error("GUDHI compact dimension range exceeds signed int.");
 }
 
-inline void detail::Backend_state::validate_prepared(Topology_view topology,
-                                                                             Prepared_order_view prepared) {
+inline void detail::Backend_state::validate_prepared(Topology_view topology, Prepared_order_view prepared) {
   if (prepared.cell_ids.size() != prepared.equality_groups.size())
     throw std::invalid_argument("Equality groups must have one entry per active ordered cell.");
   if (prepared.cell_ids.size() > missing_cell) throw std::overflow_error("Active order exceeds the uint32 rank range.");
@@ -210,18 +209,15 @@ inline void detail::Backend_state::validate_prepared(Topology_view topology,
   }
 }
 
-inline void detail::Backend_state::validate_presence(std::size_t cells,
-                                                                             std::span<const std::uint8_t> present) {
+inline void detail::Backend_state::validate_presence(std::size_t cells, std::span<const std::uint8_t> present) {
   if (!present.empty() && present.size() != cells)
     throw std::invalid_argument("The present-cell mask must have one entry per stored cell.");
   for (std::uint8_t value : present)
     if (value > 1) throw std::invalid_argument("The present-cell mask must contain only zero or one.");
 }
 
-inline void detail::Backend_state::validate_arrivals(Topology_view topology,
-                                                                             std::span<const double> arrivals,
-                                                                             bool ignore_infinite,
-                                                                             std::span<const std::uint8_t> present) {
+inline void detail::Backend_state::validate_arrivals(Topology_view topology, std::span<const double> arrivals,
+                                                     bool ignore_infinite, std::span<const std::uint8_t> present) {
   if (arrivals.size() != topology.size())
     throw std::invalid_argument("Persistence arrivals must contain one value per stable cell ID.");
   validate_presence(topology.size(), present);
@@ -238,9 +234,8 @@ inline void detail::Backend_state::validate_arrivals(Topology_view topology,
   }
 }
 
-inline void detail::Backend_state::scalar_order(std::span<const double> arrivals,
-                                                                        bool ignore_infinite,
-                                                                        std::span<const std::uint8_t> present) {
+inline void detail::Backend_state::scalar_order(std::span<const double> arrivals, bool ignore_infinite,
+                                                std::span<const std::uint8_t> present) {
   order_.clear();
   order_.reserve(topology_.size());
   for (std::size_t cell = 0; cell < topology_.size(); ++cell)

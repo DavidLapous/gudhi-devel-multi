@@ -37,8 +37,7 @@ inline const Multi_parameter_filtered_complex& empty_complex() {
   static const Multi_parameter_filtered_complex empty;
   return empty;
 }
-inline std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory,
-                                                                                      const Backend_options& options) {
+inline std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory, const Backend_options& options) {
   if (!factory) throw std::invalid_argument("Persistence backend factory must not be null.");
   auto backend = factory(options);
   if (!backend) throw std::logic_error("Persistence backend factory returned no algorithm.");
@@ -53,8 +52,7 @@ inline bool legacy_ignore_infinite(const Backend_options& options, bool requeste
 inline Thread_safe_slicer::Thread_safe_slicer(Complex complex)
     : Thread_safe_slicer(std::move(complex), Backend_options{},
                          make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>) {}
-inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options options,
-                                                                      Backend_factory factory)
+inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options options, Backend_factory factory)
     : complex_(std::move(complex)),
       options_(options),
       factory_(factory),
@@ -62,15 +60,14 @@ inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options o
       persistence_(detail::query_worker::construct_backend(factory_, options_)),
       empty_(&detail::query_worker::empty_complex()) {}
 inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, const std::vector<double>& slice,
-                                                                      Backend_options options, Backend_factory factory)
+                                              Backend_options options, Backend_factory factory)
     : complex_(std::move(complex)),
       options_(options),
       factory_(factory),
       slice_(slice),
       persistence_(detail::query_worker::construct_backend(factory_, options_)),
       empty_(&detail::query_worker::empty_complex()) {}
-inline Thread_safe_slicer::Thread_safe_slicer(const Slicer& source)
-    : Thread_safe_slicer(source.default_worker()) {}
+inline Thread_safe_slicer::Thread_safe_slicer(const Slicer& source) : Thread_safe_slicer(source.default_worker()) {}
 inline Thread_safe_slicer::Thread_safe_slicer(const Thread_safe_slicer& other)
     : complex_(other.complex_),
       options_(other.options_),
@@ -117,9 +114,7 @@ inline Thread_safe_slicer& Thread_safe_slicer::operator=(Thread_safe_slicer&& ot
   }
   return *this;
 }
-inline Thread_safe_slicer Thread_safe_slicer::clone() const {
-  return Thread_safe_slicer(*this);
-}
+inline Thread_safe_slicer Thread_safe_slicer::clone() const { return Thread_safe_slicer(*this); }
 inline Thread_safe_slicer Thread_safe_slicer::fresh() const {
   return Thread_safe_slicer(complex_, slice_, options_, factory_);
 }
@@ -163,8 +158,7 @@ inline void Thread_safe_slicer::set_slice(std::span<const double> values) {
   if (values.size() != slice_.size()) throw std::invalid_argument("Slice size must equal the stored cell count.");
   std::copy(values.begin(), values.end(), slice_.begin());
 }
-inline void Thread_safe_slicer::push_to(std::span<const double> base,
-                                                                std::span<const double> direction) {
+inline void Thread_safe_slicer::push_to(std::span<const double> base, std::span<const double> direction) {
   project_to_line(complex_, base, direction, slice_);
 }
 inline void Thread_safe_slicer::require_initialized() const {
@@ -206,7 +200,7 @@ inline void Thread_safe_slicer::update_persistence_computation(bool ignore_infin
   record_active_basis();
 }
 inline Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order,
-                                                                            std::span<const Slice_rank> groups) {
+                                                    std::span<const Slice_rank> groups) {
   if (order.size() != groups.size()) throw std::invalid_argument("Equality groups must match the active order.");
   bool same_basis =
       options_.vineyard && persistence_computation_is_initialized() && order.size() == get_current_order().size();
@@ -271,13 +265,11 @@ inline std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::representative
   require_initialized();
   return persistence_->representative_cycles(update, degree);
 }
-inline Thread_safe_slicer::Cycle Thread_safe_slicer::representative_cycle(std::uint64_t bar_id,
-                                                                                                  bool update) {
+inline Thread_safe_slicer::Cycle Thread_safe_slicer::representative_cycle(std::uint64_t bar_id, bool update) {
   require_initialized();
   return persistence_->representative_cycle(bar_id, update);
 }
-inline std::vector<std::vector<Thread_safe_slicer::Cycle>>
-Thread_safe_slicer::get_representative_cycles(bool update) {
+inline std::vector<std::vector<Thread_safe_slicer::Cycle>> Thread_safe_slicer::get_representative_cycles(bool update) {
   auto cycles = representative_cycles(update);
   const auto& endpoints = endpoint_pairs();
   if (cycles.size() != endpoints.size()) throw std::logic_error("Representative cycles do not match barcode slots.");
@@ -290,12 +282,11 @@ Thread_safe_slicer::get_representative_cycles(bool update) {
   }
   return output;
 }
-inline std::vector<Thread_safe_slicer::Cycle>
-Thread_safe_slicer::get_representative_cycles_in_dim(Dimension degree, bool update) {
+inline std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_representative_cycles_in_dim(Dimension degree,
+                                                                                                   bool update) {
   return representative_cycles(update, degree);
 }
-inline Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(Dimension degree,
-                                                                                                       bool update) {
+inline Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(Dimension degree, bool update) {
   require_initialized();
   if (!persistence_->has_representatives())
     throw std::logic_error("This persistence backend does not provide representative cycles.");
@@ -315,8 +306,9 @@ inline Thread_safe_slicer::Cycle Thread_safe_slicer::get_most_persistent_cycle(D
   }
   return best ? representative_cycle(best->bar_id, update) : Cycle{};
 }
-inline std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_persistent_cycles(
-    Dimension degree, Index count, bool update) {
+inline std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_persistent_cycles(Dimension degree,
+                                                                                               Index count,
+                                                                                               bool update) {
   require_initialized();
   if (!persistence_->has_representatives())
     throw std::logic_error("This persistence backend does not provide representative cycles.");
@@ -379,16 +371,13 @@ inline Chain_edit_result Slicer::prune_above_dimension(Dimension max_dimension) 
   replace_complex(edit.complex);
   return edit;
 }
-inline void Slicer::coarsen_on_grid(const std::vector<std::vector<double>>& grid,
-                                                            bool coordinate) {
+inline void Slicer::coarsen_on_grid(const std::vector<std::vector<double>>& grid, bool coordinate) {
   replace_complex(get_filtered_complex().coarsen(grid, coordinate));
 }
 inline void Slicer::coarsen_on_grid(std::span<const Numeric_axis_view> grid, bool coordinate) {
   replace_complex(get_filtered_complex().coarsen(grid, coordinate));
 }
-inline void Slicer::make_filtration_non_decreasing() {
-  replace_complex(get_filtered_complex().nondecreasing());
-}
+inline void Slicer::make_filtration_non_decreasing() { replace_complex(get_filtered_complex().nondecreasing()); }
 inline void Slicer::normalize_filtration_values(const Box<double>& box) {
   const std::size_t parameters = get_number_of_parameters();
   if (!parameters || !get_number_of_cycle_generators()) return;
@@ -425,8 +414,7 @@ inline std::pair<Slicer, std::vector<Cell_id>> build_permuted_slicer(const Slice
   return {Slicer(std::move(result.complex), source.backend_options(), source.backend_factory()),
           std::move(result.new_to_old)};
 }
-inline Slicer build_slicer_coarsen_on_grid(const Slicer& source,
-                                                                   const std::vector<std::vector<double>>& grid) {
+inline Slicer build_slicer_coarsen_on_grid(const Slicer& source, const std::vector<std::vector<double>>& grid) {
   return Slicer(source.get_filtered_complex().coarsen(grid), source.backend_options(), source.backend_factory());
 }
 }  // namespace Gudhi::multi_persistence

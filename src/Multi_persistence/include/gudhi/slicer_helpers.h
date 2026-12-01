@@ -330,8 +330,8 @@ inline Multi_parameter_filtered_complex build_complex_from_bitmap(Grade_view inp
       for (auto vertex : vertices[i])
         for (std::size_t p = 0; p < input.num_parameters; ++p)
           values[i][p] = std::max(values[i][p], source[vertex * input.num_parameters + p]);
-    return detail::packed_storage::build_physical_ranges(std::span<const std::vector<Cell_id>>(boundaries),
-                                                         dimensions, values, std::nullopt);
+    return detail::packed_storage::build_physical_ranges(std::span<const std::vector<Cell_id>>(boundaries), dimensions,
+                                                         values, std::nullopt);
   };
   switch (input.scalar) {
     case Grade_scalar::Int32:

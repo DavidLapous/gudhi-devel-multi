@@ -420,8 +420,9 @@ class Numeric_kernel {
 };
 
 }  // namespace detail::projective_cover
-inline Projective_cover_kernel::Projective_cover_kernel(
-    const Multi_parameter_filtered_complex &source, Chain_dimension degree, persistence_matrix::Column_types column) {
+inline Projective_cover_kernel::Projective_cover_kernel(const Multi_parameter_filtered_complex &source,
+                                                        Chain_dimension degree,
+                                                        persistence_matrix::Column_types column) {
   if (source.storage_kind() == Lifetime_storage::DegreeRips)
     throw std::invalid_argument("Projective cover requires explicit corners; call materialize_corners().");
   auto run = [&]<class Scalar>() {
@@ -472,8 +473,7 @@ inline Projective_cover_kernel::Projective_cover_kernel(
       throw std::invalid_argument("Invalid projective-cover scalar type.");
   }
 }
-inline Slicer build_slicer_from_projective_cover_kernel(const Slicer &source,
-                                                                                Chain_dimension degree) {
+inline Slicer build_slicer_from_projective_cover_kernel(const Slicer &source, Chain_dimension degree) {
   const auto sorted = source.get_filtered_complex().colex().complex;
   return Slicer(Projective_cover_kernel(sorted, degree).create_complex(), source.backend_options(),
                 source.backend_factory());

@@ -66,8 +66,7 @@ std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(const B
 
 namespace Gudhi::multi_persistence {
 
-inline Persistence_interface_cohomology::Persistence_interface_cohomology(
-    const Persistence_interface_cohomology& other)
+inline Persistence_interface_cohomology::Persistence_interface_cohomology(const Persistence_interface_cohomology& other)
     : Backend_state(other), interface_(other.interface_, order_) {}
 
 inline Persistence_interface_cohomology::Persistence_interface_cohomology(
@@ -93,9 +92,8 @@ inline std::unique_ptr<Persistence_backend> Persistence_interface_cohomology::cl
   return std::make_unique<Persistence_interface_cohomology>(*this);
 }
 
-inline void Persistence_interface_cohomology::initialize(
-    Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
-    std::span<const std::uint8_t> present) {
+inline void Persistence_interface_cohomology::initialize(Topology_view topology, std::span<const double> arrivals,
+                                                         bool ignore_infinite, std::span<const std::uint8_t> present) {
   if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
   validate_arrivals(topology, arrivals, ignore_infinite, present);
   set_topology(topology);
@@ -103,17 +101,15 @@ inline void Persistence_interface_cohomology::initialize(
   compute();
 }
 
-inline void Persistence_interface_cohomology::update(std::span<const double> arrivals,
-                                                                             bool ignore_infinite,
-                                                                             std::span<const std::uint8_t> present) {
+inline void Persistence_interface_cohomology::update(std::span<const double> arrivals, bool ignore_infinite,
+                                                     std::span<const std::uint8_t> present) {
   require_initialized();
   validate_arrivals(topology_, arrivals, ignore_infinite, present);
   scalar_order(arrivals, ignore_infinite, present);
   compute();
 }
 
-inline void Persistence_interface_cohomology::reduce(Topology_view topology,
-                                                                             Prepared_order_view prepared) {
+inline void Persistence_interface_cohomology::reduce(Topology_view topology, Prepared_order_view prepared) {
   if (!initialized_ || !same_topology(topology_, topology)) validate_topology(topology);
   validate_prepared(topology, prepared);
   set_topology(topology);
@@ -121,8 +117,7 @@ inline void Persistence_interface_cohomology::reduce(Topology_view topology,
   compute();
 }
 
-inline void Persistence_interface_cohomology::reduce_values(Topology_view topology,
-                                                                                    std::span<const double> arrivals) {
+inline void Persistence_interface_cohomology::reduce_values(Topology_view topology, std::span<const double> arrivals) {
   initialize(topology, arrivals, true);
 }
 
@@ -155,14 +150,12 @@ inline const std::vector<Endpoint_pair>& Persistence_interface_cohomology::pairs
   return pair_cache_;
 }
 
-inline std::vector<Cell_id> Persistence_interface_cohomology::representative_cycle(
-    std::uint64_t, bool) {
+inline std::vector<Cell_id> Persistence_interface_cohomology::representative_cycle(std::uint64_t, bool) {
   require_initialized();
   throw std::logic_error("The cohomology backend does not provide representative cycles.");
 }
 
-inline std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(
-    const Backend_options& options) {
+inline std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(const Backend_options& options) {
   // The matrix form and column policy do not describe this provider and are ignored.
   if (options.kind != Backend_kind::Cohomology)
     throw std::invalid_argument("The cohomology persistence backend factory requires Cohomology backend options.");
