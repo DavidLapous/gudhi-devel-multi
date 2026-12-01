@@ -111,6 +111,7 @@ class Persistence_interface_homology final : public detail::Backend_state {
     return std::make_unique<Persistence_interface_homology>(*this);
   }
   bool has_representatives() const noexcept override { return Options::can_retrieve_representative_cycles; }
+  bool is_vineyard() const noexcept override { return false; }
 
   void initialize(Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
                   std::span<const std::uint8_t> present = {}) override {

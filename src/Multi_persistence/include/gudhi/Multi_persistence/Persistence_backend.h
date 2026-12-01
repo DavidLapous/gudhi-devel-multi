@@ -9,7 +9,7 @@
 /**
  * @file Persistence_backend.h
  * @author David Loiseaux
- * @brief Interface and options for native persistence backends.
+ * @brief Interface and factory type of native persistence backends.
  */
 
 #ifndef GUDHI_MULTI_PERSISTENCE_PERSISTENCE_BACKEND_H_
@@ -24,17 +24,6 @@
 #include <gudhi/Multi_persistence/Chain_views.h>
 
 namespace Gudhi::multi_persistence {
-
-enum class Backend_kind { Matrix, Cohomology, Graph };
-enum class Matrix_form { R, RU, Chain };
-enum class Column_policy { UnorderedSet, Vector, IntrusiveSet };
-
-struct Backend_options {
-  Backend_kind kind = Backend_kind::Matrix;
-  Matrix_form matrix = Matrix_form::RU;
-  Column_policy column = Column_policy::UnorderedSet;
-  bool vineyard = false;
-};
 
 struct Endpoint_pair {
   Cell_id birth;
@@ -54,6 +43,10 @@ class Persistence_backend {
   virtual std::unique_ptr<Persistence_backend> clone() const = 0;
   virtual bool initialized() const noexcept = 0;
   virtual bool has_representatives() const noexcept = 0;
+  // A vineyard backend keeps its barcode slots across updates of a fixed active
+  // basis; its owning worker starts a new lifecycle when that basis changes. The
+  // mode is a property of the algorithm, constant over the backend's lifetime.
+  virtual bool is_vineyard() const noexcept = 0;
   // An empty mask means every cell has a nonempty lifetime. A zero entry always
   // excludes that cell, independently of the provider's legacy infinity policy.
   virtual void initialize(Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
@@ -72,17 +65,19 @@ class Persistence_backend {
 };
 
 /**
- * @brief Creates the persistence backend of a query worker. A worker keeps its options and its factory together and
- * calls the factory at construction and at each fresh persistence lifecycle, never per incidence.
+ * @brief Creates the persistence backend of a query worker. A worker keeps its factory and calls it at construction and
+ * at each fresh persistence lifecycle, never per incidence. The factory alone identifies the algorithm: the worker
+ * stores no other selection and reads the vineyard mode from the backend it creates (see
+ * @ref Persistence_backend::is_vineyard).
  *
- * GUDHI ships typed factories, each compiling exactly one backend variant and rejecting options that do not describe
- * it: `make_matrix_persistence_backend<Column, Form>` (gudhi/Multi_persistence/Persistence_backend_matrix.h),
+ * GUDHI ships typed factories, each compiling exactly one backend variant:
+ * `make_matrix_persistence_backend<Column, Form>` (gudhi/Multi_persistence/Persistence_backend_matrix.h),
  * `make_vineyard_persistence_backend<Column, Form>` (gudhi/Multi_persistence/Persistence_backend_vineyard.h) and
  * `make_cohomology_persistence_backend` (gudhi/Multi_persistence/Persistence_interface_cohomology.h). A downstream
  * provider (e.g. a graph backend) supplies the same function contract; there is no global registration, dynamic lookup
- * or plugin ABI. Selecting a factory from runtime options is the caller's responsibility.
+ * or plugin ABI. Selecting a factory from runtime choices is the caller's responsibility.
  */
-using Backend_factory = std::unique_ptr<Persistence_backend> (*)(const Backend_options&);
+using Backend_factory = std::unique_ptr<Persistence_backend> (*)();
 
 }  // namespace Gudhi::multi_persistence
 

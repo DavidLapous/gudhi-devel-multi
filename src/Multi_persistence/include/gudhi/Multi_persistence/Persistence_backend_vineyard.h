@@ -40,15 +40,13 @@ struct Vineyard_options : Gudhi::vineyard::Default_vineyard_options {
  * @ingroup multi_persistence
  *
  * @brief Typed @ref Backend_factory of the matrix backend with vineyard updates, with matrix form @p Form (RU or
- * Chain) and column policy @p Column. Only this variant is compiled. The options passed to it must be
- * `{Backend_kind::Matrix, Form, Column, true}`; otherwise `std::invalid_argument` is thrown.
+ * Chain) and column type @p Column. Only this variant is compiled. Its backends report `is_vineyard() == true` and
+ * provide representative cycles.
  */
-template <Column_policy Column, Matrix_form Form>
-std::unique_ptr<Persistence_backend> make_vineyard_persistence_backend(const Backend_options& options) {
+template <Gudhi::persistence_matrix::Column_types Column, Matrix_form Form>
+std::unique_ptr<Persistence_backend> make_vineyard_persistence_backend() {
   static_assert(Form != Matrix_form::R, "The R matrix does not support vineyard updates; select RU or Chain.");
-  detail::check_matrix_factory_options<Column, Form, true>(options);
-  return std::make_unique<
-      Persistence_interface_vineyard<detail::Vineyard_options<detail::matrix_column_type<Column>(), Form>>>();
+  return std::make_unique<Persistence_interface_vineyard<detail::Vineyard_options<Column, Form>>>();
 }
 
 }  // namespace Gudhi::multi_persistence

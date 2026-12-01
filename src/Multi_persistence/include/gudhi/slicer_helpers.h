@@ -192,10 +192,9 @@ Multi_parameter_filtered_complex build_complex_from_simplex_tree(Simplex_tree<Op
   grades.physical_values = std::move(payload);
   return Multi_parameter_filtered_complex::from_owned(std::move(topology), std::move(grades));
 }
-// Slicer builders: without backend arguments they use the default backend of Slicer(complex); otherwise they take
-// both the options and the typed factory compiling them, as the three-argument Slicer constructor. The former forms
-// forwarding only Backend_options are replaced by passing the matching factory, e.g.
-// build_slicer_from_scc_file<Fil>(path, rivet, reverse, shift, options, make_matrix_persistence_backend<Column, Form>).
+// Slicer builders: without a factory they use the default backend of Slicer(complex); otherwise they take the typed
+// factory, as the two-argument Slicer constructor, e.g.
+// build_slicer_from_scc_file<Fil>(path, rivet, reverse, shift, make_matrix_persistence_backend<Column, Form>).
 template <class Fil>
 Slicer build_slicer_from_scc_file(const std::string& path, bool rivet = false, bool reverse = false,
                                   int shift_dimensions = 0) {
@@ -203,8 +202,8 @@ Slicer build_slicer_from_scc_file(const std::string& path, bool rivet = false, b
 }
 template <class Fil>
 Slicer build_slicer_from_scc_file(const std::string& path, bool rivet, bool reverse, int shift_dimensions,
-                                  Backend_options options, Backend_factory factory) {
-  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions), options, factory);
+                                  Backend_factory factory) {
+  return Slicer(build_complex_from_scc_file<Fil>(path, rivet, reverse, shift_dimensions), factory);
 }
 template <class Fil>
 Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vector<unsigned int>& shape) {
@@ -212,16 +211,16 @@ Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vecto
 }
 template <class Fil>
 Slicer build_slicer_from_bitmap(const std::vector<Fil>& values, const std::vector<unsigned int>& shape,
-                                Backend_options options, Backend_factory factory) {
-  return Slicer(build_complex_from_bitmap(values, shape), options, factory);
+                                Backend_factory factory) {
+  return Slicer(build_complex_from_bitmap(values, shape), factory);
 }
 template <class Fil, class Options>
 Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree) {
   return Slicer(build_complex_from_simplex_tree<Fil>(tree));
 }
 template <class Fil, class Options>
-Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree, Backend_options options, Backend_factory factory) {
-  return Slicer(build_complex_from_simplex_tree<Fil>(tree), options, factory);
+Slicer build_slicer_from_simplex_tree(Simplex_tree<Options>& tree, Backend_factory factory) {
+  return Slicer(build_complex_from_simplex_tree<Fil>(tree), factory);
 }
 namespace detail {
 template <bool indices, class U, class Worker, class Initialize>
@@ -230,7 +229,7 @@ auto _persistence_on_slices(Worker& source, Initialize&& initialize, unsigned in
   using Barcode = typename Worker::template Multi_dimensional_flat_barcode<U>;
   std::vector<Barcode> output(count);
   if (!count) return output;
-  if (source.backend_options().vineyard) {
+  if (source.is_vineyard()) {
     initialize(source, 0);
     source.initialize_persistence_computation(false);
     output[0] = source.template get_flat_barcode<true, U, indices>();

@@ -52,30 +52,18 @@ using Flat_MFV = Multi_parameter_filtration_value<Flat_array_filtration<T>>;
 using Nested_MFV = Multi_parameter_filtration_value<Nested_array_filtration<T>>;
 
 using list_of_tested_slicer_variants =
-    boost::mpl::list<runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::R, false>,
-                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
-                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
-                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
-                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
-                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
-                     runtime_test::Case<Flat_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::Chain, true>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::R, false>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::Chain, false>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Cohomology,
-                                        Gudhi::multi_persistence::Matrix_form::RU, false>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::RU, true>,
-                     runtime_test::Case<Nested_MFV, Gudhi::multi_persistence::Backend_kind::Matrix,
-                                        Gudhi::multi_persistence::Matrix_form::Chain, true>>;
+    boost::mpl::list<runtime_test::Matrix_case<Flat_MFV, Gudhi::multi_persistence::Matrix_form::R>,
+                     runtime_test::Matrix_case<Flat_MFV, Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Matrix_case<Flat_MFV, Gudhi::multi_persistence::Matrix_form::Chain>,
+                     runtime_test::Cohomology_case<Flat_MFV>,
+                     runtime_test::Vineyard_case<Flat_MFV, Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Vineyard_case<Flat_MFV, Gudhi::multi_persistence::Matrix_form::Chain>,
+                     runtime_test::Matrix_case<Nested_MFV, Gudhi::multi_persistence::Matrix_form::R>,
+                     runtime_test::Matrix_case<Nested_MFV, Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Matrix_case<Nested_MFV, Gudhi::multi_persistence::Matrix_form::Chain>,
+                     runtime_test::Cohomology_case<Nested_MFV>,
+                     runtime_test::Vineyard_case<Nested_MFV, Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Vineyard_case<Nested_MFV, Gudhi::multi_persistence::Matrix_form::Chain>>;
 
 template <class Fil>
 Multi_parameter_filtered_complex build_simple_input_complex() {
@@ -170,14 +158,14 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_batch_persistence, Config, list_of_tested_s
 
   auto cpx = build_simple_input_complex<Fil>();
 
-  Slicer s(cpx, Config::options(), Config::factory());
+  Slicer s(cpx, Config::factory());
   test_slicer_batch_persistence(s);
   Thread_safe_slicer wc = s.fresh_worker();
   test_slicer_batch_persistence(wc);
   Thread_safe_slicer tss(s);
   test_slicer_batch_persistence(tss);
   auto detachedWorker = [&] {
-    Slicer owner(build_simple_input_complex<Fil>(), Config::options(), Config::factory());
+    Slicer owner(build_simple_input_complex<Fil>(), Config::factory());
     return owner.fresh_worker();
   }();
   test_slicer_batch_persistence(detachedWorker);
@@ -247,12 +235,12 @@ void test_slicer_landscapes(Slicer& s) {
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(slicer_landscapes, Config, list_of_tested_slicer_variants) {
   using Fil = typename Config::grade_type;
-  Slicer slicer(build_simple_input_complex2<Fil>(), Config::options(), Config::factory());
+  Slicer slicer(build_simple_input_complex2<Fil>(), Config::factory());
   test_slicer_landscapes(slicer);
   auto worker = slicer.fresh_worker();
   test_slicer_landscapes(worker);
   auto detachedWorker = [&] {
-    Slicer owner(build_simple_input_complex2<Fil>(), Config::options(), Config::factory());
+    Slicer owner(build_simple_input_complex2<Fil>(), Config::factory());
     return owner.fresh_worker();
   }();
   test_slicer_landscapes(detachedWorker);

@@ -35,16 +35,15 @@ using Gudhi::multi_persistence::Slicer;
 using I = std::uint32_t;
 using D = int;
 
-using list_of_tested_variants = boost::mpl::list<
-    runtime_test::Case<Multi_parameter_filtration_value<Flat_array_filtration<double>>,
-                       Gudhi::multi_persistence::Backend_kind::Matrix, Gudhi::multi_persistence::Matrix_form::RU, true>,
-    runtime_test::Case<Multi_parameter_filtration_value<Flat_array_filtration<float>>,
-                       Gudhi::multi_persistence::Backend_kind::Matrix, Gudhi::multi_persistence::Matrix_form::RU, true>,
-    runtime_test::Case<Multi_parameter_filtration_value<Nested_array_filtration<double>>,
-                       Gudhi::multi_persistence::Backend_kind::Matrix, Gudhi::multi_persistence::Matrix_form::RU, true>,
-    runtime_test::Case<Multi_parameter_filtration_value<Nested_array_filtration<float>>,
-                       Gudhi::multi_persistence::Backend_kind::Matrix, Gudhi::multi_persistence::Matrix_form::RU,
-                       true>>;
+using list_of_tested_variants =
+    boost::mpl::list<runtime_test::Vineyard_case<Multi_parameter_filtration_value<Flat_array_filtration<double>>,
+                                                 Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Vineyard_case<Multi_parameter_filtration_value<Flat_array_filtration<float>>,
+                                                 Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Vineyard_case<Multi_parameter_filtration_value<Nested_array_filtration<double>>,
+                                                 Gudhi::multi_persistence::Matrix_form::RU>,
+                     runtime_test::Vineyard_case<Multi_parameter_filtration_value<Nested_array_filtration<float>>,
+                                                 Gudhi::multi_persistence::Matrix_form::RU>>;
 
 template <class Fil>
 Multi_parameter_filtered_complex build_simple_input_complex() {
@@ -77,7 +76,7 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(mma, Config, list_of_tested_variants) {
   S s5({6, 4, 5}, {inf, 5, inf, inf, inf, 6}, numParam, 1);
 
   auto cpx = build_simple_input_complex<Fil>();
-  Slicer slicer(cpx, Config::options(), Config::factory());
+  Slicer slicer(cpx, Config::factory());
 
   auto mod = multiparameter_module_approximation<T>(slicer, 1, {0, 1, 0}, {5, 8, 8});
   BOOST_CHECK_EQUAL(mod.get_number_of_parameters(), numParam);

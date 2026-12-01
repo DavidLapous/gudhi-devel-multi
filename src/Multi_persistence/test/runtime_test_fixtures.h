@@ -30,22 +30,20 @@ using namespace Gudhi::multi_persistence;
 using Boundaries = std::vector<std::vector<Cell_id>>;
 using Dimensions = std::vector<Chain_dimension>;
 
-// Test variants configure the same owner and worker, never a storage/backend type product.
-template <class Grade, Backend_kind Kind = Backend_kind::Matrix, Matrix_form Form = Matrix_form::RU,
-          bool Vineyard = false>
+// Test variants configure the same owner and worker, never a storage/backend type product: a grade type and the
+// typed factory of the backend, which alone selects it. Bundled matrix variants use intrusive-set columns.
+inline constexpr auto test_column = Gudhi::persistence_matrix::Column_types::INTRUSIVE_SET;
+template <class Grade, Backend_factory Factory = make_matrix_persistence_backend<test_column, Matrix_form::RU>>
 struct Case {
   using grade_type = Grade;
-  static Backend_options options() { return {Kind, Form, Column_policy::IntrusiveSet, Vineyard}; }
-  // The typed factory compiling exactly the variant described by options().
-  static Backend_factory factory() {
-    if constexpr (Kind == Backend_kind::Cohomology)
-      return make_cohomology_persistence_backend;
-    else if constexpr (Vineyard)
-      return make_vineyard_persistence_backend<Column_policy::IntrusiveSet, Form>;
-    else
-      return make_matrix_persistence_backend<Column_policy::IntrusiveSet, Form>;
-  }
+  static Backend_factory factory() { return Factory; }
 };
+template <class Grade, Matrix_form Form>
+using Matrix_case = Case<Grade, make_matrix_persistence_backend<test_column, Form>>;
+template <class Grade, Matrix_form Form>
+using Vineyard_case = Case<Grade, make_vineyard_persistence_backend<test_column, Form>>;
+template <class Grade>
+using Cohomology_case = Case<Grade, make_cohomology_persistence_backend>;
 
 template <class Fil, class Boundaries, class Dimensions>
 Multi_parameter_filtered_complex complex(const Boundaries& boundaries, const Dimensions& dimensions,

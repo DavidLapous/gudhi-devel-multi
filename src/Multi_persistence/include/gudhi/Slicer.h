@@ -41,10 +41,10 @@ namespace Gudhi::multi_persistence {
  * @ref Thread_safe_slicer::clone). Such workers keep the current snapshot alive and are unaffected by later changes
  * of the slicer.
  *
- * `Slicer(complex)` and default construction use `make_matrix_persistence_backend<Column_policy::UnorderedSet,
- * Matrix_form::RU>` with the default @ref Backend_options. Other backends are selected with
- * `Slicer(complex, options, factory)`; see @ref Thread_safe_slicer for the typed factories and the migration from
- * the former `Slicer(complex, options)` form. The SCC and serialization entry points of a slicer are declared by
+ * `Slicer(complex)` and default construction use
+ * `make_matrix_persistence_backend<Gudhi::persistence_matrix::Column_types::UNORDERED_SET, Matrix_form::RU>`. Other
+ * backends are selected with `Slicer(complex, factory)`; see @ref Thread_safe_slicer for the typed factories. The
+ * SCC and serialization entry points of a slicer are declared by
  * their owner headers gudhi/Multi_persistence/scc_io.h and gudhi/Multi_persistence/slicer_serialization.h, both
  * reexported by gudhi/slicer_helpers.h; @ref build_slicer_from_projective_cover_kernel is declared by
  * gudhi/Projective_cover_kernel.h.
@@ -69,7 +69,7 @@ class Slicer {
   using Multi_dimensional_flat_barcode = Thread_safe::Multi_dimensional_flat_barcode<Value>;
 
   explicit Slicer(Complex complex = {});
-  explicit Slicer(Complex complex, Backend_options options, Backend_factory factory);
+  explicit Slicer(Complex complex, Backend_factory factory);
   Slicer(const Slicer& other);
   Slicer(Slicer&& other) noexcept;
   Slicer& operator=(const Slicer& other);
@@ -94,8 +94,8 @@ class Slicer {
   std::span<const Index> get_boundary(Index cell) const { return worker_.get_boundary(cell); }
   Topology_view topology_view() const { return worker_.topology_view(); }
   Grade_view grade_view() const { return worker_.grade_view(); }
-  const Backend_options& backend_options() const noexcept { return worker_.backend_options(); }
   Backend_factory backend_factory() const noexcept { return worker_.backend_factory(); }
+  bool is_vineyard() const noexcept { return worker_.is_vineyard(); }
   const std::vector<Index>& get_current_order() const { return worker_.get_current_order(); }
   const std::vector<double>& get_slice() const noexcept { return worker_.get_slice(); }
   std::vector<double>& get_slice() noexcept { return worker_.get_slice(); }
@@ -143,8 +143,8 @@ class Slicer {
   }
 
   /**
-   * @brief Replaces the chain by @p replacement, with a new default worker that keeps the backend options and factory
-   * but neither the slice (reset to zeros) nor the persistence state. Replacement is transactional: if it throws, the
+   * @brief Replaces the chain by @p replacement, with a new default worker that keeps the backend factory but
+   * neither the slice (reset to zeros) nor the persistence state. Replacement is transactional: if it throws, the
    * slicer is unchanged. The edit methods below go through it.
    *
    * Workers created before the call retain the old snapshot. Existing topology and grade views remain valid only

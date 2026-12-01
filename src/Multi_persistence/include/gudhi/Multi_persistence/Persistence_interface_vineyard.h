@@ -56,6 +56,7 @@ class Persistence_interface_vineyard final : public detail::Backend_state {
     return std::make_unique<Persistence_interface_vineyard>(*this);
   }
   bool has_representatives() const noexcept override { return true; }
+  bool is_vineyard() const noexcept override { return true; }
 
   // Legacy scalar vineyard ignores ignore_infinite, but not empty lifetimes.
   // Its fixed present basis includes ordinary +infinity arrivals; membership

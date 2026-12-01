@@ -37,49 +37,50 @@ inline const Multi_parameter_filtered_complex& empty_complex() {
   static const Multi_parameter_filtered_complex empty;
   return empty;
 }
-inline std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory, const Backend_options& options) {
+inline std::unique_ptr<Persistence_backend> construct_backend(Backend_factory factory) {
   if (!factory) throw std::invalid_argument("Persistence backend factory must not be null.");
-  auto backend = factory(options);
+  auto backend = factory();
   if (!backend) throw std::logic_error("Persistence backend factory returned no algorithm.");
   return backend;
-}
-inline bool legacy_ignore_infinite(const Backend_options& options, bool requested) {
-  return requested &&
-         !(options.kind == Backend_kind::Graph || (options.kind == Backend_kind::Matrix && options.vineyard));
 }
 }  // namespace detail::query_worker
 
 inline Thread_safe_slicer::Thread_safe_slicer(Complex complex)
-    : Thread_safe_slicer(std::move(complex), Backend_options{},
-                         make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>) {}
-inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_options options, Backend_factory factory)
+    : Thread_safe_slicer(
+          std::move(complex),
+          make_matrix_persistence_backend<Gudhi::persistence_matrix::Column_types::UNORDERED_SET, Matrix_form::RU>) {}
+inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, Backend_factory factory)
     : complex_(std::move(complex)),
-      options_(options),
       factory_(factory),
+      vineyard_(false),
       slice_(complex_.num_cells()),
-      persistence_(detail::query_worker::construct_backend(factory_, options_)),
-      empty_(&detail::query_worker::empty_complex()) {}
+      persistence_(detail::query_worker::construct_backend(factory_)),
+      empty_(&detail::query_worker::empty_complex()) {
+  vineyard_ = persistence_->is_vineyard();
+}
 inline Thread_safe_slicer::Thread_safe_slicer(Complex complex, const std::vector<double>& slice,
-                                              Backend_options options, Backend_factory factory)
+                                              Backend_factory factory)
     : complex_(std::move(complex)),
-      options_(options),
       factory_(factory),
+      vineyard_(false),
       slice_(slice),
-      persistence_(detail::query_worker::construct_backend(factory_, options_)),
-      empty_(&detail::query_worker::empty_complex()) {}
+      persistence_(detail::query_worker::construct_backend(factory_)),
+      empty_(&detail::query_worker::empty_complex()) {
+  vineyard_ = persistence_->is_vineyard();
+}
 inline Thread_safe_slicer::Thread_safe_slicer(const Slicer& source) : Thread_safe_slicer(source.default_worker()) {}
 inline Thread_safe_slicer::Thread_safe_slicer(const Thread_safe_slicer& other)
     : complex_(other.complex_),
-      options_(other.options_),
       factory_(other.factory_),
+      vineyard_(other.vineyard_),
       slice_(other.slice_),
       active_basis_(other.active_basis_),
       persistence_(other.persistence_ ? other.persistence_->clone() : nullptr),
       empty_(other.empty_) {}
 inline Thread_safe_slicer::Thread_safe_slicer(Thread_safe_slicer&& other) noexcept
     : complex_(other.complex_),
-      options_(other.options_),
       factory_(other.factory_),
+      vineyard_(other.vineyard_),
       slice_(std::move(other.slice_)),
       active_basis_(std::move(other.active_basis_)),
       persistence_(std::move(other.persistence_)),
@@ -93,8 +94,8 @@ inline Thread_safe_slicer::~Thread_safe_slicer() = default;
 inline void Thread_safe_slicer::swap(Thread_safe_slicer& other) noexcept {
   using std::swap;
   swap(complex_, other.complex_);
-  swap(options_, other.options_);
   swap(factory_, other.factory_);
+  swap(vineyard_, other.vineyard_);
   slice_.swap(other.slice_);
   active_basis_.swap(other.active_basis_);
   persistence_.swap(other.persistence_);
@@ -115,9 +116,7 @@ inline Thread_safe_slicer& Thread_safe_slicer::operator=(Thread_safe_slicer&& ot
   return *this;
 }
 inline Thread_safe_slicer Thread_safe_slicer::clone() const { return Thread_safe_slicer(*this); }
-inline Thread_safe_slicer Thread_safe_slicer::fresh() const {
-  return Thread_safe_slicer(complex_, slice_, options_, factory_);
-}
+inline Thread_safe_slicer Thread_safe_slicer::fresh() const { return Thread_safe_slicer(complex_, slice_, factory_); }
 inline Thread_safe_slicer::Dimension Thread_safe_slicer::get_dimension(Index cell) const {
   const auto dimensions = get_dimensions();
   if (cell >= dimensions.size()) throw std::out_of_range("Cell ID is outside the stored basis.");
@@ -136,17 +135,6 @@ inline const std::vector<Cell_id>& Thread_safe_slicer::get_current_order() const
 }
 inline bool Thread_safe_slicer::persistence_computation_is_initialized() const noexcept {
   return persistence_ && persistence_->initialized();
-}
-inline std::string Thread_safe_slicer::backend() const {
-  switch (options_.kind) {
-    case Backend_kind::Matrix:
-      return "matrix";
-    case Backend_kind::Cohomology:
-      return "cohomology";
-    case Backend_kind::Graph:
-      return "graph";
-  }
-  throw std::logic_error("Unknown persistence backend kind.");
 }
 inline Box<double> Thread_safe_slicer::get_bounding_box() const {
   if (!get_number_of_parameters() || !get_number_of_cycle_generators()) return {};
@@ -176,23 +164,29 @@ inline bool Thread_safe_slicer::same_active_basis(bool ignore_infinite) const {
 }
 inline void Thread_safe_slicer::record_active_basis() {
   // Only vineyard lifecycles compare active bases; order validation is mode-independent.
-  if (options_.vineyard) active_basis_.assign(slice_.size(), 0);
+  if (vineyard_) active_basis_.assign(slice_.size(), 0);
   for (Cell_id cell : persistence_->current_order()) {
     if (cell >= slice_.size()) throw std::logic_error("Backend returned a cell outside its snapshot.");
-    if (options_.vineyard) active_basis_[cell] = 1;
+    if (vineyard_) active_basis_[cell] = 1;
   }
 }
+inline std::unique_ptr<Persistence_backend> Thread_safe_slicer::fresh_backend() const {
+  auto backend = detail::query_worker::construct_backend(factory_);
+  if (backend->is_vineyard() != vineyard_)
+    throw std::logic_error("Persistence backend factory changed its vineyard mode.");
+  return backend;
+}
 inline void Thread_safe_slicer::initialize_persistence_computation(bool ignore_infinite) {
-  auto replacement = detail::query_worker::construct_backend(factory_, options_);
+  auto replacement = fresh_backend();
   replacement->initialize(complex_.topology_view(), slice_, ignore_infinite, complex_.present_cells());
   persistence_ = std::move(replacement);
   record_active_basis();
 }
 inline void Thread_safe_slicer::update_persistence_computation(bool ignore_infinite) {
   require_initialized();
-  if (options_.vineyard &&
-      !same_active_basis(detail::query_worker::legacy_ignore_infinite(options_, ignore_infinite))) {
-    // This is an explicit activity transition on the same provider, not fallback.
+  // Vineyard backends keep scalar +infinity arrivals in their present basis whatever ignore_infinite requests; only
+  // empty lifetimes leave it. A changed basis is an explicit activity transition on the same provider, not fallback.
+  if (vineyard_ && !same_active_basis(false)) {
     initialize_persistence_computation(ignore_infinite);
     return;
   }
@@ -202,15 +196,14 @@ inline void Thread_safe_slicer::update_persistence_computation(bool ignore_infin
 inline Persistence_pairs Thread_safe_slicer::reduce(std::span<const Cell_id> order,
                                                     std::span<const Slice_rank> groups) {
   if (order.size() != groups.size()) throw std::invalid_argument("Equality groups must match the active order.");
-  bool same_basis =
-      options_.vineyard && persistence_computation_is_initialized() && order.size() == get_current_order().size();
+  bool same_basis = vineyard_ && persistence_computation_is_initialized() && order.size() == get_current_order().size();
   for (Cell_id cell : order) {
     if (cell >= slice_.size()) throw std::out_of_range("Prepared cell ID is outside the stored basis.");
     if (complex_.has_empty_lifetime(cell)) throw std::invalid_argument("An empty lifetime cannot be active.");
     if (same_basis && (active_basis_.size() != slice_.size() || !active_basis_[cell])) same_basis = false;
   }
-  if (!persistence_ || (options_.vineyard && !same_basis)) {
-    auto replacement = detail::query_worker::construct_backend(factory_, options_);
+  if (!persistence_ || (vineyard_ && !same_basis)) {
+    auto replacement = fresh_backend();
     replacement->reduce(complex_.topology_view(), {order, groups});
     persistence_ = std::move(replacement);
   } else {
@@ -227,8 +220,8 @@ inline Persistence_pairs Thread_safe_slicer::reduce_values(std::span<const doubl
     if (slice_[cell] != std::numeric_limits<double>::infinity() &&
         complex_.has_empty_lifetime(static_cast<Cell_id>(cell)))
       throw std::invalid_argument("An empty lifetime cannot be active.");
-  if (!persistence_ || (options_.vineyard && !same_active_basis(true))) {
-    auto replacement = detail::query_worker::construct_backend(factory_, options_);
+  if (!persistence_ || (vineyard_ && !same_active_basis(true))) {
+    auto replacement = fresh_backend();
     replacement->reduce_values(complex_.topology_view(), slice_);
     persistence_ = std::move(replacement);
   } else {
@@ -342,8 +335,7 @@ inline std::vector<Thread_safe_slicer::Cycle> Thread_safe_slicer::get_n_most_per
 }
 
 inline Slicer::Slicer(Complex complex) : worker_(std::move(complex)) {}
-inline Slicer::Slicer(Complex complex, Backend_options options, Backend_factory factory)
-    : worker_(std::move(complex), options, factory) {}
+inline Slicer::Slicer(Complex complex, Backend_factory factory) : worker_(std::move(complex), factory) {}
 inline Slicer::Slicer(const Slicer& other) : worker_(other.worker_.fresh()) {}
 inline Slicer::Slicer(Slicer&& other) noexcept = default;
 inline Slicer::~Slicer() = default;
@@ -363,7 +355,7 @@ inline Slicer& Slicer::operator=(Slicer&& other) noexcept {
   return *this;
 }
 inline void Slicer::replace_complex(Complex replacement) {
-  Thread_safe_slicer worker(std::move(replacement), backend_options(), backend_factory());
+  Thread_safe_slicer worker(std::move(replacement), backend_factory());
   worker_.swap(worker);
 }
 inline Chain_edit_result Slicer::prune_above_dimension(Dimension max_dimension) {
@@ -406,16 +398,14 @@ inline std::ostream& operator<<(std::ostream& stream, const Slicer& source) {
                 << ", initialized=" << source.persistence_computation_is_initialized() << ')';
 }
 inline Slicer build_permuted_slicer(const Slicer& source, const std::vector<Cell_id>& order) {
-  return Slicer(source.get_filtered_complex().permute(order).complex, source.backend_options(),
-                source.backend_factory());
+  return Slicer(source.get_filtered_complex().permute(order).complex, source.backend_factory());
 }
 inline std::pair<Slicer, std::vector<Cell_id>> build_permuted_slicer(const Slicer& source) {
   auto result = source.get_filtered_complex().colex();
-  return {Slicer(std::move(result.complex), source.backend_options(), source.backend_factory()),
-          std::move(result.new_to_old)};
+  return {Slicer(std::move(result.complex), source.backend_factory()), std::move(result.new_to_old)};
 }
 inline Slicer build_slicer_coarsen_on_grid(const Slicer& source, const std::vector<std::vector<double>>& grid) {
-  return Slicer(source.get_filtered_complex().coarsen(grid), source.backend_options(), source.backend_factory());
+  return Slicer(source.get_filtered_complex().coarsen(grid), source.backend_factory());
 }
 }  // namespace Gudhi::multi_persistence
 

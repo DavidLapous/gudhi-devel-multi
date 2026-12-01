@@ -37,6 +37,7 @@ class Persistence_interface_cohomology final : public detail::Backend_state {
 
   std::unique_ptr<Persistence_backend> clone() const override;
   bool has_representatives() const noexcept override { return false; }
+  bool is_vineyard() const noexcept override { return false; }
   void initialize(Topology_view topology, std::span<const double> arrivals, bool ignore_infinite,
                   std::span<const std::uint8_t> present = {}) override;
   void update(std::span<const double> arrivals, bool ignore_infinite,
@@ -54,11 +55,9 @@ class Persistence_interface_cohomology final : public detail::Backend_state {
 /**
  * @ingroup multi_persistence
  *
- * @brief Typed @ref Backend_factory of the F2 cohomology backend. The options passed to it must select
- * `Backend_kind::Cohomology` without vineyard updates; their matrix form and column policy are ignored. Otherwise
- * `std::invalid_argument` is thrown.
+ * @brief Typed @ref Backend_factory of the F2 cohomology backend, without vineyard updates or representative cycles.
  */
-std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(const Backend_options& options);
+std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend();
 
 }  // namespace Gudhi::multi_persistence
 
@@ -155,11 +154,7 @@ inline std::vector<Cell_id> Persistence_interface_cohomology::representative_cyc
   throw std::logic_error("The cohomology backend does not provide representative cycles.");
 }
 
-inline std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend(const Backend_options& options) {
-  // The matrix form and column policy do not describe this provider and are ignored.
-  if (options.kind != Backend_kind::Cohomology)
-    throw std::invalid_argument("The cohomology persistence backend factory requires Cohomology backend options.");
-  if (options.vineyard) throw std::invalid_argument("The cohomology backend does not support vineyard updates.");
+inline std::unique_ptr<Persistence_backend> make_cohomology_persistence_backend() {
   return std::make_unique<Persistence_interface_cohomology>();
 }
 

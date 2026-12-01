@@ -205,7 +205,7 @@ inline const char* deserialize_value_from_char_buffer(Slicer& destination, const
   detail::slicer_serialization::Buffer_reader buffer{start};
   auto complex = detail::slicer_serialization::decode_complex(buffer);
   auto slice = buffer.vector<double>();
-  Slicer replacement(std::move(complex), destination.backend_options(), destination.backend_factory());
+  Slicer replacement(std::move(complex), destination.backend_factory());
   replacement.set_slice(slice);
   destination = std::move(replacement);
   return buffer.current;
@@ -231,7 +231,7 @@ inline const char* deserialize_value_from_char_buffer(Slicer& destination, std::
   auto complex = detail::slicer_serialization::decode_complex(buffer);
   auto slice = buffer.vector<double>();
   if (buffer.current != buffer.end) throw std::invalid_argument("Trailing slicer serialization payload.");
-  Slicer replacement(std::move(complex), destination.backend_options(), destination.backend_factory());
+  Slicer replacement(std::move(complex), destination.backend_factory());
   replacement.set_slice(slice);
   destination = std::move(replacement);
   return buffer.current;

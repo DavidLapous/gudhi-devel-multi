@@ -475,8 +475,7 @@ inline Projective_cover_kernel::Projective_cover_kernel(const Multi_parameter_fi
 }
 inline Slicer build_slicer_from_projective_cover_kernel(const Slicer &source, Chain_dimension degree) {
   const auto sorted = source.get_filtered_complex().colex().complex;
-  return Slicer(Projective_cover_kernel(sorted, degree).create_complex(), source.backend_options(),
-                source.backend_factory());
+  return Slicer(Projective_cover_kernel(sorted, degree).create_complex(), source.backend_factory());
 }
 }  // namespace Gudhi::multi_persistence
 

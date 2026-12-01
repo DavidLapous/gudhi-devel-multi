@@ -237,7 +237,7 @@ class Slice_sweep {
       };
 
 #ifdef GUDHI_USE_TBB
-      if (!slicer_->backend_options().vineyard && nJobs_ != 1) {
+      if (!slicer_->is_vineyard() && nJobs_ != 1) {
         tbb::enumerable_thread_specific<Worker> threadWorkers([&] { return Worker{slicer_->fresh_worker(), &values}; });
 
         // limits the number of threads (n_jobs <= 0: as many as possible)

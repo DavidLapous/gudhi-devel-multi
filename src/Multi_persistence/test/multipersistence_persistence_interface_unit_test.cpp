@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -41,33 +42,30 @@ struct Topology_fixture {
   Topology_view view() const { return {offsets, faces, dimensions}; }
 };
 
-// Every bundled variant, each paired with the typed factory compiling exactly that variant.
-struct Variant : Backend_options {
+// Every bundled variant: its typed factory and the properties the backends it creates must report.
+struct Variant {
   Backend_factory factory;
+  bool vineyard;
+  bool representatives;
 };
-template <Column_policy Column>
+template <Gudhi::persistence_matrix::Column_types Column>
 void add_matrix_variants(std::vector<Variant>& result) {
-  result.push_back(
-      {{Backend_kind::Matrix, Matrix_form::R, Column, false}, make_matrix_persistence_backend<Column, Matrix_form::R>});
-  result.push_back({{Backend_kind::Matrix, Matrix_form::RU, Column, false},
-                    make_matrix_persistence_backend<Column, Matrix_form::RU>});
-  result.push_back({{Backend_kind::Matrix, Matrix_form::RU, Column, true},
-                    make_vineyard_persistence_backend<Column, Matrix_form::RU>});
-  result.push_back({{Backend_kind::Matrix, Matrix_form::Chain, Column, false},
-                    make_matrix_persistence_backend<Column, Matrix_form::Chain>});
-  result.push_back({{Backend_kind::Matrix, Matrix_form::Chain, Column, true},
-                    make_vineyard_persistence_backend<Column, Matrix_form::Chain>});
+  result.push_back({make_matrix_persistence_backend<Column, Matrix_form::R>, false, false});
+  result.push_back({make_matrix_persistence_backend<Column, Matrix_form::RU>, false, true});
+  result.push_back({make_vineyard_persistence_backend<Column, Matrix_form::RU>, true, true});
+  result.push_back({make_matrix_persistence_backend<Column, Matrix_form::Chain>, false, true});
+  result.push_back({make_vineyard_persistence_backend<Column, Matrix_form::Chain>, true, true});
 }
 std::vector<Variant> variants() {
+  using Gudhi::persistence_matrix::Column_types;
   std::vector<Variant> result;
-  add_matrix_variants<Column_policy::UnorderedSet>(result);
-  add_matrix_variants<Column_policy::Vector>(result);
-  add_matrix_variants<Column_policy::IntrusiveSet>(result);
-  result.push_back({{Backend_kind::Cohomology, Matrix_form::RU, Column_policy::UnorderedSet, false},
-                    make_cohomology_persistence_backend});
+  add_matrix_variants<Column_types::UNORDERED_SET>(result);
+  add_matrix_variants<Column_types::VECTOR>(result);
+  add_matrix_variants<Column_types::INTRUSIVE_SET>(result);
+  result.push_back({make_cohomology_persistence_backend, false, false});
   return result;
 }
-std::unique_ptr<Persistence_backend> make_backend(const Variant& variant) { return variant.factory(variant); }
+std::unique_ptr<Persistence_backend> make_backend(const Variant& variant) { return variant.factory(); }
 
 using Pair_key = std::tuple<Cell_id, Cell_id, bool, Chain_dimension>;
 std::vector<Pair_key> pair_keys(const std::vector<Endpoint_pair>& pairs) {
@@ -109,8 +107,9 @@ BOOST_AUTO_TEST_CASE(all_bundled_algorithms_and_initialized_clones) {
     BOOST_CHECK(clone->initialized());
     BOOST_CHECK(clone->current_order() == permutation);
     BOOST_CHECK(pair_keys(clone->pairs()) == expected);
-    BOOST_CHECK_EQUAL(backend->has_representatives(),
-                      options.kind == Backend_kind::Matrix && options.matrix != Matrix_form::R);
+    BOOST_CHECK_EQUAL(backend->has_representatives(), options.representatives);
+    BOOST_CHECK_EQUAL(backend->is_vineyard(), options.vineyard);
+    BOOST_CHECK_EQUAL(clone->is_vineyard(), options.vineyard);
     if (!backend->has_representatives()) {
       BOOST_CHECK_THROW(backend->representative_cycle(0, true), std::logic_error);
       BOOST_CHECK_THROW(backend->representative_cycles(true), std::logic_error);
@@ -242,35 +241,10 @@ BOOST_AUTO_TEST_CASE(empty_infinities_and_explicit_capability_errors) {
     BOOST_CHECK_THROW(backend->update(no_values, false), std::invalid_argument);
   }
   BOOST_CHECK_EQUAL(variants().size(), 16);
-  // Typed factories reject the historical invalid options and any options describing another variant.
-  BOOST_CHECK_THROW(
-      (make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>({Backend_kind::Graph})),
-      std::invalid_argument);
-  BOOST_CHECK_THROW(make_cohomology_persistence_backend({Backend_kind::Graph}), std::invalid_argument);
-  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::R>(
-                        {Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true})),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW((make_vineyard_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
-                        {Backend_kind::Matrix, Matrix_form::R, Column_policy::Vector, true})),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW(
-      make_cohomology_persistence_backend({Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, true}),
-      std::invalid_argument);
-  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
-                        {Backend_kind::Matrix, Matrix_form::RU, Column_policy::UnorderedSet, false})),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
-                        {Backend_kind::Matrix, Matrix_form::Chain, Column_policy::Vector, false})),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW((make_vineyard_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
-                        {Backend_kind::Matrix, Matrix_form::RU, Column_policy::Vector, false})),
-                    std::invalid_argument);
-  BOOST_CHECK_THROW((make_matrix_persistence_backend<Column_policy::Vector, Matrix_form::RU>(
-                        {Backend_kind::Cohomology, Matrix_form::RU, Column_policy::Vector, false})),
-                    std::invalid_argument);
-  // The cohomology factory ignores the matrix form and column policy, as the runtime selection did.
-  BOOST_CHECK(
-      make_cohomology_persistence_backend({Backend_kind::Cohomology, Matrix_form::R, Column_policy::Vector, false}));
+  // A factory alone selects its variant, so the bundled factories are distinct.
+  std::set<Backend_factory> factories;
+  for (const auto& variant : variants()) factories.insert(variant.factory);
+  BOOST_CHECK_EQUAL(factories.size(), 16);
 }
 
 BOOST_AUTO_TEST_CASE(active_scalar_arrivals_clones_and_prepared_to_scalar_transition) {

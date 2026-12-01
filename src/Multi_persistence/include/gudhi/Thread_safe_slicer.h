@@ -63,14 +63,14 @@ struct Persistence_pairs {
  * Use one worker per concurrent query. The bundled backends keep mutable query state private to each worker;
  * custom backends must do the same. Serialize queries on the same worker, including barcode and cycle calls.
  *
- * A worker constructed from a complex alone (or default constructed) uses the default @ref Backend_options and
- * `make_matrix_persistence_backend<Column_policy::UnorderedSet, Matrix_form::RU>`: an RU matrix with unordered-set
- * columns and no vineyard updates, the only backend such a program compiles. Any other backend is selected
- * explicitly with `Thread_safe_slicer(complex, options, factory)`, where the factory is a typed factory compiling
- * the variant that the options describe (`make_matrix_persistence_backend<Column, Form>`,
- * `make_vineyard_persistence_backend<Column, Form>` or `make_cohomology_persistence_backend`) or a downstream
- * provider. The former form `Thread_safe_slicer(complex, options)`, which selected one of all bundled variants at
- * run time, no longer exists; pass the matching typed factory as third argument instead.
+ * A worker constructed from a complex alone (or default constructed) uses
+ * `make_matrix_persistence_backend<Gudhi::persistence_matrix::Column_types::UNORDERED_SET, Matrix_form::RU>`: an RU
+ * matrix with unordered-set columns and no vineyard updates, the only backend such a program compiles. Any other
+ * backend is selected explicitly with `Thread_safe_slicer(complex, factory)`, where the factory is a typed factory
+ * (`make_matrix_persistence_backend<Column, Form>`, `make_vineyard_persistence_backend<Column, Form>` or
+ * `make_cohomology_persistence_backend`) or a downstream provider. The factory is the worker's only backend
+ * selection: @ref is_vineyard reports the mode of the backends it creates, and copies, fresh workers and rebuilt
+ * slicers keep the same factory.
  */
 class Thread_safe_slicer {
  public:
@@ -92,7 +92,7 @@ class Thread_safe_slicer {
   using Multi_dimensional_flat_barcode = std::vector<Flat_barcode<Value>>;
 
   explicit Thread_safe_slicer(Complex complex = {});
-  explicit Thread_safe_slicer(Complex complex, Backend_options options, Backend_factory factory);
+  explicit Thread_safe_slicer(Complex complex, Backend_factory factory);
   explicit Thread_safe_slicer(const Slicer& source);
   Thread_safe_slicer(const Thread_safe_slicer& other);
   Thread_safe_slicer(Thread_safe_slicer&& other) noexcept;
@@ -106,9 +106,9 @@ class Thread_safe_slicer {
    */
   Thread_safe_slicer clone() const;
   /**
-   * @brief Returns a worker on the same snapshot, with copies of the current slice, backend options and factory, but
-   * with a newly created backend, so its persistence computation is not initialized. Use it instead of @ref clone
-   * when the persistence state of this worker is not needed, e.g., to give each thread its own worker.
+   * @brief Returns a worker on the same snapshot, with a copy of the current slice and the same factory, but with a
+   * newly created backend, so its persistence computation is not initialized. Use it instead of @ref clone when the
+   * persistence state of this worker is not needed, e.g., to give each thread its own worker.
    */
   Thread_safe_slicer fresh() const;
 
@@ -122,7 +122,6 @@ class Thread_safe_slicer {
   std::span<const Index> get_boundary(Index cell) const { return complex_.topology_view().boundary(cell); }
   Grade_view grade_view() const { return complex_.grade_view(); }
   Topology_view topology_view() const { return complex_.topology_view(); }
-  const Backend_options& backend_options() const noexcept { return options_; }
   Backend_factory backend_factory() const noexcept { return factory_; }
   const Persistence_backend& get_persistence_algorithm() const;
   const std::vector<Index>& get_current_order() const;
@@ -130,8 +129,11 @@ class Thread_safe_slicer {
   std::vector<double>& get_slice() noexcept { return slice_; }
   Box<double> get_bounding_box() const;
   bool persistence_computation_is_initialized() const noexcept;
-  bool is_vineyard() const noexcept { return options_.vineyard; }
-  std::string backend() const;
+  /**
+   * @brief Whether the backends created by this worker's factory keep barcode slots across updates, as reported by
+   * @ref Persistence_backend::is_vineyard when the worker was constructed.
+   */
+  bool is_vineyard() const noexcept { return vineyard_; }
 
   void set_slice(std::span<const double> values);
   template <class Array = std::initializer_list<double>>
@@ -227,11 +229,12 @@ class Thread_safe_slicer {
   }
 
  private:
-  Thread_safe_slicer(Complex complex, const std::vector<double>& slice, Backend_options options,
-                     Backend_factory factory);
+  Thread_safe_slicer(Complex complex, const std::vector<double>& slice, Backend_factory factory);
   const std::vector<Endpoint_pair>& endpoint_pairs();
   bool same_active_basis(bool ignore_infinite) const;
   void record_active_basis();
+  // A new backend from factory_, checked to keep the worker's vineyard mode.
+  std::unique_ptr<Persistence_backend> fresh_backend() const;
   void require_initialized() const;
   template <typename Value>
   static Value numeric_value(double value) {
@@ -262,8 +265,9 @@ class Thread_safe_slicer {
   }
   // Owner precedes the backend so teardown cannot observe expired topology spans.
   Complex complex_;
-  Backend_options options_;
   Backend_factory factory_;
+  // Mode of every backend created by factory_, read from the first one; record_active_basis reads it per cell.
+  bool vineyard_;
   std::vector<double> slice_;
   std::vector<std::uint8_t> active_basis_;
   std::unique_ptr<Persistence_backend> persistence_;

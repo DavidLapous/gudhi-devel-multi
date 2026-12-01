@@ -121,7 +121,7 @@ class Multiparameter_module_approximator {
   template <class Slice_query, class CoordinateRange = std::initializer_list<T>>
   Module<T> compute_approximation(Slice_query& slicer, const CoordinateRange& basepoint, bool complete,
                                   [[maybe_unused]] int n_jobs = 0) const {
-    if (!slicer.backend_options().vineyard)
+    if (!slicer.is_vineyard())
       throw std::invalid_argument("Module approximation requires an explicitly selected vineyard backend.");
 
     Module<T> out;
