@@ -408,7 +408,8 @@ inline Signed_measure<I, T> _compute_sparse_rank_signed_measure(const Slicer &sl
  * @param zeroPad If true, the coordinates of the death points are bounded by the last grid point (instead of one
  * after it).
  * @param ignoreInf Ignore the infinite bars during the persistence computation.
- * @param n_jobs Maximal number of threads (when compiled with TBB). Ignored by vine persistence, which is sequential.
+ * @param n_jobs Maximal number of threads (when compiled with TBB). Vineyard persistence processes contiguous
+ * blocks independently and uses incremental updates within each block.
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
@@ -439,7 +440,8 @@ inline Signed_measure<I, T> compute_sparse_rank_signed_measure(const Slicer &sli
  * @param gridShape Size of the grid in each parameter. Its size has to be the number of parameters of the slicer.
  * @param degrees Homological degrees for which to compute the invariant.
  * @param ignoreInf Ignore the infinite bars during the persistence computation.
- * @param n_jobs Maximal number of threads (when compiled with TBB). Ignored by vine persistence, which is sequential.
+ * @param n_jobs Maximal number of threads (when compiled with TBB). Vineyard persistence processes contiguous
+ * blocks independently and uses incremental updates within each block.
  * Default: -1 (i.e. as much as possible).
  * @return The values of the rank invariant, as a flat row-major tensor (0 for the pairs which are not p <= q), and
  * the shape of this tensor.
