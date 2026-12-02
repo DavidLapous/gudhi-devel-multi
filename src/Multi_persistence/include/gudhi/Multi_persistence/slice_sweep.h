@@ -215,9 +215,9 @@ class Slice_sweep {
    * @brief Calls @p on_path(pathWorker, path) for every path of the family. The worker given to the callback is the
    * one to use to compute the barcode of that path (see @ref for_each_bar).
    *
-   * With TBB, the paths are split into contiguous chunks which are processed in parallel, each thread working on
-   * its own fresh worker. Vine persistence (which needs consecutive paths to be close to each other) and n_jobs == 1
-   * process the paths sequentially, in order, with one private worker. Therefore, @p on_path has to be thread safe.
+   * With TBB, ordinary persistence uses one worker per thread. Vineyard persistence uses one fresh worker per
+   * contiguous block and visits its paths in order. With n_jobs == 1 or without TBB, all paths use one worker.
+   * Therefore, @p on_path has to be thread safe.
    */
   template <typename OnPath>
   void for_each_path(OnPath &&on_path) const {
@@ -237,6 +237,19 @@ class Slice_sweep {
       };
 
 #ifdef GUDHI_USE_TBB
+      if (slicer_->is_vineyard() && nJobs_ != 1 && nbPaths > 1) {
+        tbb::task_arena arena(nJobs_ > 0 ? nJobs_ : tbb::task_arena::automatic);
+        arena.execute([&] {
+          const auto blocks = std::min(nbPaths, static_cast<std::size_t>(arena.max_concurrency()));
+          tbb::parallel_for(std::size_t{0}, blocks, [&](std::size_t block) {
+            const auto begin = block * (nbPaths / blocks) + std::min(block, nbPaths % blocks);
+            const auto end = begin + nbPaths / blocks + (block < nbPaths % blocks);
+            Worker pathWorker{slicer_->fresh_worker(), &values};
+            visit(pathWorker, begin, end);
+          });
+        });
+        return;
+      }
       if (!slicer_->is_vineyard() && nJobs_ != 1) {
         tbb::enumerable_thread_specific<Worker> threadWorkers([&] { return Worker{slicer_->fresh_worker(), &values}; });
 

@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
@@ -29,6 +30,12 @@
 #include <gudhi/Multi_parameter_filtration_value.h>
 #include <gudhi/Multi_persistence/Box.h>
 #include <gudhi/Multi_persistence/Line.h>
+#include <gudhi/hilbert_signed_measure.h>
+#include <gudhi/rank_invariant.h>
+
+#ifdef GUDHI_USE_TBB
+#include <oneapi/tbb/global_control.h>
+#endif
 
 using Gudhi::multi_filtration::Flat_array_filtration;
 using Gudhi::multi_filtration::Multi_parameter_filtration_value;
@@ -963,4 +970,50 @@ BOOST_AUTO_TEST_CASE(slicer_serialization_preserves_exact_int64_grades) {
   BOOST_CHECK(restored.get_slice() == (std::vector<double>{1.25, 2.5}));
   BOOST_CHECK(!restored.persistence_computation_is_initialized());
   BOOST_CHECK(source.persistence_computation_is_initialized());
+}
+
+BOOST_AUTO_TEST_CASE(slice_sweep_uses_fresh_persistence_per_block) {
+  using namespace Gudhi::multi_persistence;
+#ifdef GUDHI_USE_TBB
+  // Reusing a thread for another block must still start a new vineyard.
+  tbb::global_control singleThread(tbb::global_control::max_allowed_parallelism, 1);
+#endif
+  const Slicer slicer(build_rep_cycle_input_complex<Flat_MFV>(),
+                      runtime_test::Vineyard_case<Flat_MFV, Matrix_form::RU>::factory());
+  const std::vector<int> degrees{0, 1};
+  const detail::Line_family family(std::vector<int>{17, 11}, false);
+  for (int jobs : {1, 3, 19}) {
+    std::vector<int> visits(family.path_count(), 0);
+    std::atomic<int> initializations{0};
+    const detail::Slice_sweep sweep(slicer, family, degrees, true, jobs);
+    sweep.for_each_path([&](auto& worker, const auto& path) {
+      ++visits[path[1]];
+      if (!worker.worker.persistence_computation_is_initialized()) ++initializations;
+      sweep.for_each_bar(worker, path, [](auto, auto, auto) {});
+    });
+#ifdef GUDHI_USE_TBB
+    BOOST_CHECK_EQUAL(initializations.load(), std::min<int>(jobs, family.path_count()));
+#else
+    BOOST_CHECK_EQUAL(initializations.load(), 1);
+#endif
+    for (int count : visits) BOOST_CHECK_EQUAL(count, 1);
+  }
+  BOOST_CHECK(!slicer.persistence_computation_is_initialized());
+}
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(parallel_slice_sweeps_preserve_invariants, Config, list_of_tested_variants) {
+  using namespace Gudhi::multi_persistence;
+  const Slicer slicer(build_rep_cycle_input_complex<typename Config::grade_type>(), Config::factory());
+  const std::vector<int> shape{17, 11}, degrees{0, 1};
+  const auto hilbert = compute_sparse_hilbert_signed_measure<int, I>(slicer, shape, degrees, false, true, false, 1);
+  const auto rank = compute_rank_invariant<int, I>(slicer, shape, degrees, true, 1);
+  for (int jobs : {2, 3, 0, -1}) {
+    const auto parallelHilbert =
+        compute_sparse_hilbert_signed_measure<int, I>(slicer, shape, degrees, false, true, false, jobs);
+    BOOST_CHECK(parallelHilbert.coordinates == hilbert.coordinates);
+    BOOST_CHECK(parallelHilbert.values == hilbert.values);
+    const auto parallelRank = compute_rank_invariant<int, I>(slicer, shape, degrees, true, jobs);
+    BOOST_CHECK(parallelRank == rank);
+  }
+  BOOST_CHECK(!slicer.persistence_computation_is_initialized());
 }
