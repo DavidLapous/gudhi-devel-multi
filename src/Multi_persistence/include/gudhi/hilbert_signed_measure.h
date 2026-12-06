@@ -321,7 +321,8 @@ inline Signed_measure<I, T> _compute_sparse_hsm_for_n_param(const Slicer &slicer
  * @param zeroPad If true, the last grid point of each parameter is only used as zero padding. Default: false.
  * @param ignoreInf Ignore the infinite bars during the persistence computation. Default: true.
  * @param verbose Print progress messages. Default: false.
- * @param n_jobs Maximal number of threads (when compiled with TBB). Ignored by vine persistence, which is sequential.
+ * @param n_jobs Maximal number of threads (when compiled with TBB). Vineyard persistence processes contiguous
+ * blocks independently and uses incremental updates within each block.
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
@@ -393,7 +394,8 @@ inline Signed_measure<I, T> compute_hilbert_signed_measure(const Slicer &slicer,
  * @param zeroPad If true, the last grid point of each parameter is only used as zero padding. Default: false.
  * @param ignoreInf Ignore the infinite bars during the persistence computation. Default: true.
  * @param verbose Print progress messages. Default: false.
- * @param n_jobs Maximal number of threads (when compiled with TBB). Ignored by vine persistence, which is sequential.
+ * @param n_jobs Maximal number of threads (when compiled with TBB). Vineyard persistence processes contiguous
+ * blocks independently and uses incremental updates within each block.
  * Default: -1 (i.e. as much as possible).
  */
 template <typename T = int, typename I = std::uint16_t, class Slicer, typename U1, typename U2>
