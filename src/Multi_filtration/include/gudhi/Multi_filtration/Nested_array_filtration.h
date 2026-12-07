@@ -200,14 +200,14 @@ class Nested_array_filtration {
   template <bool Co>
   static Nested_array_filtration inf(size_type numberOfParameters) {
     if (numberOfParameters == 0) return Nested_array_filtration();
-    Underlying_container out(1, Generator(1, T_inf<>));
+    Underlying_container out(1, Generator(1, T_inf<T>));
     return Nested_array_filtration(std::move(out), numberOfParameters);
   }
 
   template <bool Co>
   static Nested_array_filtration minus_inf(size_type numberOfParameters) {
     if (numberOfParameters == 0) return Nested_array_filtration();
-    Underlying_container out(1, Generator(1, T_m_inf<>));
+    Underlying_container out(1, Generator(1, T_m_inf<T>));
     return Nested_array_filtration(std::move(out), numberOfParameters);
   }
 
@@ -250,8 +250,8 @@ class Nested_array_filtration {
     for (const Generator &g : generators_) {
       if (g.empty()) return false;
       for (const T &v : g) {
-        if (v != T_inf<>) isInf = false;
-        if (v != T_m_inf<>) isMinusInf = false;
+        if (v != T_inf<T>) isInf = false;
+        if (v != T_m_inf<T>) isMinusInf = false;
         if (!detail::_is_nan(v)) isNan = false;
         if (!isInf && !isMinusInf && !isNan) return true;
       }
@@ -340,14 +340,14 @@ class Nested_array_filtration {
 
   [[nodiscard]] bool _is_plus_inf(const Generator &g) const {
     for (const T &v : g) {
-      if (v != T_inf<>) return false;
+      if (v != T_inf<T>) return false;
     }
     return !g.empty();
   }
 
   [[nodiscard]] bool _is_minus_inf(const Generator &g) const {
     for (const T &v : g) {
-      if (v != T_m_inf<>) return false;
+      if (v != T_m_inf<T>) return false;
     }
     return !g.empty();
   }

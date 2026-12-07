@@ -209,12 +209,12 @@ class Flat_array_filtration {
 
   template <bool Co>
   static Flat_array_filtration inf(size_type numberOfParameters) {
-    return Flat_array_filtration(numberOfParameters, T_inf<>);
+    return Flat_array_filtration(numberOfParameters, T_inf<T>);
   }
 
   template <bool Co>
   static Flat_array_filtration minus_inf(size_type numberOfParameters) {
-    return Flat_array_filtration(numberOfParameters, T_m_inf<>);
+    return Flat_array_filtration(numberOfParameters, T_m_inf<T>);
   }
 
   /**
@@ -231,7 +231,7 @@ class Flat_array_filtration {
   template <bool Co>
   [[nodiscard]] bool is_plus_inf() const {
     for (const T &v : generators_) {
-      if (v != T_inf<>) return false;
+      if (v != T_inf<T>) return false;
     }
     return !generators_.empty();
   }
@@ -239,7 +239,7 @@ class Flat_array_filtration {
   template <bool Co>
   [[nodiscard]] bool is_minus_inf() const {
     for (const T &v : generators_) {
-      if (v != T_m_inf<>) return false;
+      if (v != T_m_inf<T>) return false;
     }
     return !generators_.empty();
   }
@@ -261,8 +261,8 @@ class Flat_array_filtration {
 
     bool isInf = true, isMinusInf = true, isNan = true;
     for (const auto &v : generators_) {
-      if (v != T_inf<>) isInf = false;
-      if (v != T_m_inf<>) isMinusInf = false;
+      if (v != T_inf<T>) isInf = false;
+      if (v != T_m_inf<T>) isMinusInf = false;
       if (!detail::_is_nan(v)) isNan = false;
       if (!isInf && !isMinusInf && !isNan) return true;
     }

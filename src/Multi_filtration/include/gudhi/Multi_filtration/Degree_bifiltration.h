@@ -268,8 +268,8 @@ class Degree_bifiltration {
   static constexpr size_type implicit_axis() noexcept { return 1; }
 
   std::int64_t get_generator_of_implicit_value(value_type val) const {
-    if (detail::_is_nan(val) || val == T_m_inf<>) return null_value<std::int64_t>();
-    if (val == T_inf<>) return T_inf<std::int64_t>;
+    if (detail::_is_nan(val) || val == T_m_inf<T>) return null_value<std::int64_t>();
+    if (val == T_inf<T>) return T_inf<std::int64_t>;
 
     val -= shift_;
     T g = val / step_;
@@ -329,13 +329,13 @@ class Degree_bifiltration {
     if constexpr (Co) {
       throw std::logic_error("No biggest value possible for Co-filtrations yet.");
     } else {
-      return Degree_bifiltration(numberOfParameters, T_inf<>);
+      return Degree_bifiltration(numberOfParameters, T_inf<T>);
     }
   }
 
   template <bool Co>
   static Degree_bifiltration minus_inf(size_type numberOfParameters = 2) {
-    return Degree_bifiltration(numberOfParameters, T_m_inf<>);
+    return Degree_bifiltration(numberOfParameters, T_m_inf<T>);
   }
 
   static Degree_bifiltration nan([[maybe_unused]] size_type numberOfParameters = 2) { return Degree_bifiltration(); }
@@ -347,7 +347,7 @@ class Degree_bifiltration {
     } else {
       if (generators_.empty()) return false;
       for (const T &v : generators_) {
-        if (v != T_inf<>) return false;
+        if (v != T_inf<T>) return false;
       }
       return true;
     }
@@ -356,9 +356,9 @@ class Degree_bifiltration {
   template <bool Co>
   [[nodiscard]] bool is_minus_inf() const {
     if constexpr (Co) {
-      return generators_.size() == 1 && generators_[0] == T_m_inf<>;
+      return generators_.size() == 1 && generators_[0] == T_m_inf<T>;
     } else {
-      return !generators_.empty() && generators_[0] == T_m_inf<>;
+      return !generators_.empty() && generators_[0] == T_m_inf<T>;
     }
   }
 
@@ -367,11 +367,11 @@ class Degree_bifiltration {
   template <bool Co>
   [[nodiscard]] bool is_finite() const {
     if constexpr (Co) {
-      return !generators_.empty() && (generators_.size() != 1 || generators_[0] != T_m_inf<>);
+      return !generators_.empty() && (generators_.size() != 1 || generators_[0] != T_m_inf<T>);
     } else {
-      if (generators_.empty() || generators_[0] == T_m_inf<>) return false;
+      if (generators_.empty() || generators_[0] == T_m_inf<T>) return false;
       for (const T &v : generators_) {
-        if (v != T_inf<>) return true;
+        if (v != T_inf<T>) return true;
       }
       return false;
     }
