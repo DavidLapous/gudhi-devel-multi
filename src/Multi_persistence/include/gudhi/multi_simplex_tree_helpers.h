@@ -370,8 +370,9 @@ inline DegreeRipsBiFilSimplexTree build_degree_filtration(const OneDimSimplexTre
   static_assert(std::is_same_v<typename F::Storage_policy, Gudhi::multi_filtration::Degree_bifiltration<T>>,
                 "Resulting simplex tree must have `Degree_bifiltration` as filtration value storage policy.");
 
-  GUDHI_CHECK(st.dimension() == 1,
-              std::invalid_argument("Degree filtration has to be build on a 1-dimensional complex."));
+  const auto dimension = st.dimension();
+  GUDHI_CHECK(dimension == 0 || dimension == 1,
+              std::invalid_argument("Degree filtration requires a complex of dimension 0 or 1."));
 
   const std::size_t numGen = degrees.size();
   const std::size_t numVertices = st.num_vertices();
@@ -383,6 +384,16 @@ inline DegreeRipsBiFilSimplexTree build_degree_filtration(const OneDimSimplexTre
   }
 
   DegreeRipsBiFilSimplexTree out = make_multi_dimensional<typename DegreeRipsBiFilSimplexTree::Options>(st, {0, 0});
+  if (dimension == 0) {
+    for (auto sh : out.complex_simplex_range()) {
+      auto &f = out.get_filtration_value(sh);
+      const T birth = f(0, 0);
+      f.set_num_generators(numGen);
+      for (std::size_t g = 0; g < numGen; ++g)
+        f(numGen - 1 - g, 0) = degrees[g] == 0 ? birth : F::T_inf;
+    }
+    return out;
+  }
 
   // Flat storage of the filtration values of all cells incident to each vertex.
   // After sorting, row[0] is the vertex value and row[d] is the filtration of its d-th incident edge

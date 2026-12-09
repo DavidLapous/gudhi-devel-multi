@@ -8,6 +8,7 @@
  *      - YYYY/MM Author: Description of the modification
  */
 
+#include <array>
 #include <initializer_list>
 
 #define BOOST_TEST_DYN_LINK
@@ -93,4 +94,24 @@ BOOST_AUTO_TEST_CASE(common_complex_simplex_tree_roundtrip) {
   auto edges = Gudhi::multi_persistence::build_simplex_tree_from_complex<Multi_options<double>>(complex, 1);
   const auto edgeComplex = Gudhi::multi_persistence::build_complex_from_simplex_tree<Fil>(edges);
   BOOST_CHECK(edgeComplex == complex.prune(1).complex);
+}
+
+BOOST_AUTO_TEST_CASE(degree_filtration_of_edgeless_tree) {
+  using Fil = Multi_parameter_filtration_value<Gudhi::multi_filtration::Degree_bifiltration<double>>;
+  using Degree_tree = Gudhi::Simplex_tree<Simplex_tree_options_multidimensional_filtration<Fil>>;
+  Std_tree<double> input;
+  input.insert_simplex_and_subfaces({4}, 1.5);
+  input.insert_simplex_and_subfaces({927}, 3.0);
+
+  const auto out = Gudhi::multi_persistence::build_degree_filtration<Degree_tree>(input, std::array{0, 1});
+  BOOST_CHECK_EQUAL(out.num_vertices(), 2);
+  BOOST_CHECK_EQUAL(out.num_parameters(), 2);
+  for (int vertex : {4, 927}) {
+    const auto cell = out.find(std::array{vertex});
+    BOOST_REQUIRE(cell != out.null_simplex());
+    const auto& grade = out.filtration(cell);
+    BOOST_REQUIRE_EQUAL(grade.num_generators(), 2);
+    BOOST_CHECK_EQUAL(grade(0, 0), Fil::T_inf);
+    BOOST_CHECK_EQUAL(grade(1, 0), input.filtration(input.find(std::array{vertex})));
+  }
 }
