@@ -190,6 +190,11 @@ struct Chain_edit_result {
 };
 void project_to_line(const Multi_parameter_filtered_complex&, std::span<const double> base,
                      std::span<const double> direction, std::span<double> output);
+// The same projection of squeezed grades through a borrowed grid whose axes share one physical scalar: one-critical
+// indexed codes on axes of their declared lengths, or physical coordinate codes, -inf below zero and +inf at or past
+// their axis end.
+void project_to_line(const Multi_parameter_filtered_complex&, std::span<const Numeric_axis_view> grid,
+                     std::span<const double> base, std::span<const double> direction, std::span<double> output);
 void bounding_box(const Multi_parameter_filtered_complex&, std::span<double> lower, std::span<double> upper,
                   bool ignore_infinite = true);
 }  // namespace Gudhi::multi_persistence

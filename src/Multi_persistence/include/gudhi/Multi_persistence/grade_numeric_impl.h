@@ -60,9 +60,34 @@ T checked_line_scalar(double value) {
     if (!std::isfinite(result)) throw std::overflow_error("Finite line coordinate overflows physical grade precision.");
   return result;
 }
-template <class T, std::size_t P, bool MultiCritical, bool Implicit = false>
+// The default projection load: the stored physical grade.
+struct Stored_grade {};
+// Squeezed codes, read in their stored scalar Code, decoded through borrowed axes of the physical scalar T. Indexed
+// codes reserve -1 and -2 for -inf and +inf and lie within their declared axis. Physical coordinate codes are compared
+// before indexing: -inf below zero, +inf at or past the axis end.
+template <class T, class Code, bool Indexed>
+struct Grid_grade {
+  const Code* codes;
+  std::vector<std::span<const T>> axes;
+  T operator()(Chain_offset position, std::size_t p) const {
+    const Code code = codes[position];
+    const auto axis = axes[p];
+    if constexpr (Indexed) {
+      if (code == -1) return Gudhi::multi_filtration::detail::MF_T_m_inf<T>;
+      if (code == -2) return Gudhi::multi_filtration::detail::MF_T_inf<T>;
+    } else {
+      if (code < 0) return Gudhi::multi_filtration::detail::MF_T_m_inf<T>;
+      if constexpr (std::is_integral_v<Code>) {
+        if (static_cast<std::uint64_t>(code) >= axis.size()) return Gudhi::multi_filtration::detail::MF_T_inf<T>;
+      } else if (!(static_cast<double>(code) < static_cast<double>(axis.size())))
+        return Gudhi::multi_filtration::detail::MF_T_inf<T>;
+    }
+    return axis[static_cast<std::size_t>(code)];
+  }
+};
+template <class T, std::size_t P, bool MultiCritical, bool Implicit = false, class Decode = Stored_grade>
 void project(const Multi_parameter_filtered_complex& complex, std::span<const double> base,
-             std::span<const double> direction, std::span<double> output) {
+             std::span<const double> direction, std::span<double> output, const Decode& decode = {}) {
   constexpr auto neg = Gudhi::multi_filtration::detail::MF_T_m_inf<T>;
   constexpr auto pos = Gudhi::multi_filtration::detail::MF_T_inf<T>;
   const auto view = complex.grade_view();
@@ -92,8 +117,10 @@ void project(const Multi_parameter_filtered_complex& complex, std::span<const do
         T value;
         if constexpr (Implicit)
           value = p == 0 ? values[corner] : detail::affine_grade<T>(view, cell, corner);
-        else
+        else if constexpr (std::is_same_v<Decode, Stored_grade>)
           value = values[corner * width + p];
+        else
+          value = decode(corner * width + p, p);
         if (!d[p]) {
           if (value > b[p]) arrival = pos;
           continue;
@@ -122,21 +149,21 @@ void project(const Multi_parameter_filtered_complex& complex, std::span<const do
     output[cell] = exact_double(best);
   }
 }
-template <class T, bool MultiCritical>
+template <class T, bool MultiCritical, class Decode = Stored_grade>
 void dispatch_extent(const Multi_parameter_filtered_complex& c, std::span<const double> b, std::span<const double> d,
-                     std::span<double> out) {
+                     std::span<double> out, const Decode& decode = {}) {
   switch (c.num_parameters()) {
     case 2:
-      project<T, 2, MultiCritical>(c, b, d, out);
+      project<T, 2, MultiCritical, false>(c, b, d, out, decode);
       break;
     case 3:
-      project<T, 3, MultiCritical>(c, b, d, out);
+      project<T, 3, MultiCritical, false>(c, b, d, out, decode);
       break;
     case 4:
-      project<T, 4, MultiCritical>(c, b, d, out);
+      project<T, 4, MultiCritical, false>(c, b, d, out, decode);
       break;
     default:
-      project<T, 0, MultiCritical>(c, b, d, out);
+      project<T, 0, MultiCritical, false>(c, b, d, out, decode);
       break;
   }
 }
@@ -151,6 +178,30 @@ void dispatch_projection(const Multi_parameter_filtered_complex& c, std::span<co
     dispatch_extent<T, false>(c, b, d, out);
   else
     dispatch_extent<T, true>(c, b, d, out);
+}
+template <class T, class Code, bool Indexed>
+void project_codes(const Multi_parameter_filtered_complex& c, std::span<const Numeric_axis_view> grid,
+                   std::span<const double> b, std::span<const double> d, std::span<double> out) {
+  Grid_grade<T, Code, Indexed> decode{static_cast<const Code*>(c.grade_view().values), {}};
+  decode.axes.reserve(grid.size());
+  for (const auto& axis : grid) decode.axes.emplace_back(static_cast<const T*>(axis.values), axis.size);
+  if constexpr (!Indexed) {
+    if (c.storage_kind() == Lifetime_storage::MultiCritical) return dispatch_extent<T, true>(c, b, d, out, decode);
+  }
+  dispatch_extent<T, false>(c, b, d, out, decode);
+}
+template <class F>
+void visit_scalar(Grade_scalar scalar, F&& f) {
+  switch (scalar) {
+    case Grade_scalar::Int32:
+      return f(std::int32_t{});
+    case Grade_scalar::Int64:
+      return f(std::int64_t{});
+    case Grade_scalar::Float32:
+      return f(float{});
+    case Grade_scalar::Float64:
+      return f(double{});
+  }
 }
 template <class T, std::size_t P>
 void bounds(const Multi_parameter_filtered_complex& c, std::span<double> lower, std::span<double> upper, bool ignore) {
@@ -206,11 +257,8 @@ void dispatch_bounds(const Multi_parameter_filtered_complex& c, std::span<double
       break;
   }
 }
-}  // namespace detail::grade_numeric
-inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const double> base,
-                            std::span<const double> direction, std::span<double> output) {
-  if (c.grade_view().encoding != Grade_encoding::Physical)
-    throw std::invalid_argument("Indexed projection requires the caller-owned physical coordinate grid.");
+inline void check_line(const Multi_parameter_filtered_complex& c, std::span<const double> base,
+                       std::span<const double> direction, std::span<double> output) {
   if (base.size() != c.num_parameters() || (!direction.empty() && direction.size() != c.num_parameters()) ||
       output.size() != c.num_cells())
     throw std::invalid_argument("Projection line/output extent does not match the snapshot.");
@@ -222,6 +270,13 @@ inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span
     positive |= component > 0;
   }
   if (c.num_parameters() && !positive) throw std::invalid_argument("Line direction must have a positive component.");
+}
+}  // namespace detail::grade_numeric
+inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const double> base,
+                            std::span<const double> direction, std::span<double> output) {
+  if (c.grade_view().encoding != Grade_encoding::Physical)
+    throw std::invalid_argument("Indexed projection requires the caller-owned physical coordinate grid.");
+  detail::grade_numeric::check_line(c, base, direction, output);
   if (!c.num_cells()) return;
   switch (c.grade_view().scalar) {
     case Grade_scalar::Int32:
@@ -237,6 +292,33 @@ inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span
       detail::grade_numeric::dispatch_projection<double>(c, base, direction, output);
       break;
   }
+}
+inline void project_to_line(const Multi_parameter_filtered_complex& c, std::span<const Numeric_axis_view> grid,
+                            std::span<const double> base, std::span<const double> direction,
+                            std::span<double> output) {
+  const auto view = c.grade_view();
+  const bool indexed = view.encoding == Grade_encoding::Indexed;
+  if (indexed ? view.storage != Lifetime_storage::OneCritical : view.storage == Lifetime_storage::DegreeRips)
+    throw std::invalid_argument("Grid projection decodes one-critical indexed or explicit physical coordinate codes.");
+  if (grid.size() != c.num_parameters()) throw std::invalid_argument("Projection grid needs one axis per parameter.");
+  for (std::size_t p = 0; p < grid.size(); ++p) {
+    if (grid[p].scalar != grid[0].scalar) throw std::invalid_argument("Grid axes must share one scalar tag.");
+    if (grid[p].size && !grid[p].values) throw std::invalid_argument("Projection grid axis has a null payload.");
+    if (indexed && grid[p].size != view.axis_lengths[p])
+      throw std::invalid_argument("Indexed projection grid axes must have their declared lengths.");
+  }
+  if (grid.empty()) return project_to_line(c, base, direction, output);
+  detail::grade_numeric::check_line(c, base, direction, output);
+  if (!c.num_cells()) return;
+  detail::grade_numeric::visit_scalar(grid[0].scalar, [&](auto axis) {
+    using T = decltype(axis);
+    if (indexed)
+      detail::grade_numeric::project_codes<T, Grade_index, true>(c, grid, base, direction, output);
+    else
+      detail::grade_numeric::visit_scalar(view.scalar, [&](auto code) {
+        detail::grade_numeric::project_codes<T, decltype(code), false>(c, grid, base, direction, output);
+      });
+  });
 }
 inline void bounding_box(const Multi_parameter_filtered_complex& c, std::span<double> lower, std::span<double> upper,
                          bool ignore_infinite) {
