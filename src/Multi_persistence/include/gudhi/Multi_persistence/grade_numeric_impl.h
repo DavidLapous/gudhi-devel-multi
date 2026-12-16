@@ -48,18 +48,6 @@ double exact_double(T value) {
   }
   return result;
 }
-template <class T>
-T checked_line_scalar(double value) {
-  if constexpr (std::is_integral_v<T>) {
-    const double bound = std::ldexp(1.0, std::numeric_limits<T>::digits);
-    if (!std::isfinite(value) || value < -bound || value >= bound)
-      throw std::overflow_error("Line coordinate cannot be represented in the physical grade scalar.");
-  }
-  const T result = static_cast<T>(value);
-  if constexpr (std::is_floating_point_v<T>)
-    if (!std::isfinite(result)) throw std::overflow_error("Finite line coordinate overflows physical grade precision.");
-  return result;
-}
 // The default projection load: the stored physical grade.
 struct Stored_grade {};
 // Squeezed codes, read in their stored scalar Code, decoded through borrowed axes of the physical scalar T. Indexed
@@ -90,29 +78,18 @@ void project(const Multi_parameter_filtered_complex& complex, std::span<const do
              std::span<const double> direction, std::span<double> output, const Decode& decode = {}) {
   constexpr auto neg = Gudhi::multi_filtration::detail::MF_T_m_inf<T>;
   constexpr auto pos = Gudhi::multi_filtration::detail::MF_T_inf<T>;
+  constexpr double inf = std::numeric_limits<double>::infinity();
   const auto view = complex.grade_view();
   const auto width = P ? P : view.num_parameters;
   const auto values = static_cast<const T*>(view.values);
-  // Convert the line once, retaining the legacy scalar arithmetic/rounding policy.
-  using Line_buffer = std::conditional_t<P == 0, std::vector<T>, std::array<T, P>>;
-  Line_buffer b{}, d{};
-  if constexpr (P == 0) {
-    b.resize(width);
-    d.resize(width);
-  }
-  for (std::size_t p = 0; p < width; ++p) {
-    b[p] = checked_line_scalar<T>(base[p]);
-    const double component = direction.empty() ? 1.0 : direction[p];
-    d[p] = checked_line_scalar<T>(component);
-    if (component != 0 && d[p] == 0)
-      throw std::invalid_argument("Direction rounds to zero in physical grade precision.");
-  }
+  // Grades load and meet their sentinels in T; the line (validated finite by check_line) and t live in double.
+  const bool unit_direction = direction.empty();
   for (std::size_t cell = 0; cell < complex.num_cells(); ++cell) {
     const Chain_offset first = MultiCritical ? view.cell_corner_offsets[cell] : cell;
     const Chain_offset last = MultiCritical ? view.cell_corner_offsets[cell + 1] : cell + 1;
-    T best = pos;
+    double best = inf;
     for (auto corner = first; corner < last; ++corner) {
-      T arrival = neg;
+      double arrival = -inf;
       for (std::size_t p = 0; p < width; ++p) {
         T value;
         if constexpr (Implicit)
@@ -121,32 +98,23 @@ void project(const Multi_parameter_filtered_complex& complex, std::span<const do
           value = values[corner * width + p];
         else
           value = decode(corner * width + p, p);
-        if (!d[p]) {
-          if (value > b[p]) arrival = pos;
-          continue;
-        }
+        // +inf blocks the axis and -inf restricts nothing, whatever the base or direction component.
         if (value == pos) {
-          arrival = pos;
+          arrival = inf;
           continue;
         }
         if (value == neg) continue;
-        T candidate;
-        if constexpr (std::is_integral_v<T>) {
-          // Widen subtraction before division to avoid signed overflow, then truncate as legacy U arithmetic.
-          const detail::Wide_integer quotient = (static_cast<detail::Wide_integer>(value) - b[p]) / d[p];
-          if (quotient >= pos)
-            candidate = pos;
-          else if (quotient <= neg)
-            candidate = neg;
-          else
-            candidate = static_cast<T>(quotient);
-        } else
-          candidate = static_cast<T>((value - b[p]) / d[p]);
-        arrival = std::max(arrival, candidate);
+        const double coordinate = static_cast<double>(value);
+        const double d = unit_direction ? 1.0 : direction[p];
+        if (d == 0) {
+          if (coordinate > base[p]) arrival = inf;
+          continue;
+        }
+        arrival = std::max(arrival, (coordinate - base[p]) / d);
       }
       best = std::min(best, arrival);
     }
-    output[cell] = exact_double(best);
+    output[cell] = best;
   }
 }
 template <class T, bool MultiCritical, class Decode = Stored_grade>
