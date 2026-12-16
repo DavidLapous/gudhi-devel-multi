@@ -77,7 +77,7 @@ class Points_off_visitor_reader {
   }
 
   // Off_reader visitor maximal_face implementation - Only points are read
-  void maximal_face(const std::vector<int>&) { }
+  void maximal_face([[maybe_unused]] const std::vector<int>& face) { }
 
   // Off_reader visitor done implementation - Only points are read
   void done() { }

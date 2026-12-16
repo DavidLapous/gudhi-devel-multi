@@ -980,7 +980,8 @@ inline bool Naive_vector_column<Master_matrix, Support>::_multiply_target_and_ad
           if constexpr (Master_matrix::Option_list::has_row_access) RA_opt::update_entry(*entryTarget);
           newColumn.push_back(entryTarget);
         },
-        [&](typename Entry_range::const_iterator& itSource, const typename Column_support::iterator& itTarget) {
+        [&](typename Entry_range::const_iterator& itSource,
+            [[maybe_unused]] const typename Column_support::iterator& itTarget) {
           _insert_entry(newColumn, itSource->get_row_index(), itSource->get_element());
         },
         [&](Field_element& targetElement, typename Entry_range::const_iterator& itSource) {
@@ -1027,7 +1028,8 @@ inline bool Naive_vector_column<Master_matrix, Support>::_multiply_source_and_ad
         column,
         *this,
         [&](Entry* entryTarget) { newColumn.push_back(entryTarget); },
-        [&](typename Entry_range::const_iterator& itSource, const typename Column_support::iterator& itTarget) {
+        [&](typename Entry_range::const_iterator& itSource,
+            [[maybe_unused]] const typename Column_support::iterator& itTarget) {
           Entry* newEntry = _insert_entry(newColumn, itSource->get_row_index(), itSource->get_element());
           operators_->multiply_inplace(newEntry->get_element(), val);
           if constexpr (Master_matrix::Option_list::has_row_access) RA_opt::update_entry(*newEntry);
