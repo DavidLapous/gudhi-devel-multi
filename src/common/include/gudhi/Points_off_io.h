@@ -38,7 +38,7 @@ class Points_off_visitor_reader {
    * @param[in] num_faces number of faces in the OFF file (not used).
    * @param[in] num_edges number of edges in the OFF file (not used).
    */
-  void init(int dim, int num_vertices, int num_faces, int num_edges) {
+  void init([[maybe_unused]] int dim, [[maybe_unused]] int num_vertices, int num_faces, int num_edges) {
 #ifdef DEBUG_TRACES
     std::clog << "Points_off_visitor_reader::init - dim=" << dim << " - num_vertices=" <<
         num_vertices << " - num_faces=" << num_faces << " - num_edges=" << num_edges << std::endl;
@@ -77,7 +77,7 @@ class Points_off_visitor_reader {
   }
 
   // Off_reader visitor maximal_face implementation - Only points are read
-  void maximal_face(const std::vector<int>& face) { }
+  void maximal_face(const std::vector<int>&) { }
 
   // Off_reader visitor done implementation - Only points are read
   void done() { }
