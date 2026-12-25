@@ -24,9 +24,15 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <utility>
+
+#ifdef GUDHI_USE_TBB
+#include <oneapi/tbb/enumerable_thread_specific.h>
+#include <oneapi/tbb/parallel_for.h>
+#endif
 
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_persistence/grade_access.h>
@@ -1605,29 +1611,108 @@ struct Key_sorter {
   }
 };
 
-// Exact ranks of one parameter: sort (key, corner) once, then walk the runs of equal keys; the axis is the sorted
+// Gives each run of equal keys the next rank, and moves the first corner of run i to corners[i]. Returns the runs.
+template <class Key, class Index, class Rank_at>
+std::size_t rank_runs(const Key* keys, Index* corners, std::size_t count, std::size_t first_rank, Rank_at rank_at) {
+  std::size_t runs = 0;
+  for (std::size_t i = 0; i < count; ++runs) {
+    const Key key = keys[i];
+    const Index corner = corners[i];
+    const auto rank = static_cast<std::int32_t>(first_rank + runs);
+    for (; i < count && keys[i] == key; ++i) rank_at(corners[i]) = rank;
+    corners[runs] = corner;
+  }
+  return runs;
+}
+
+#ifdef GUDHI_USE_TBB
+// Sorts the (key, corner) pairs in parallel: sample quantiles cut the keys into buckets, rows are scattered into them,
+// and each bucket is sorted alone. Returns the first pair and the first rank of every bucket, then the totals.
+// Meanwhile `rank_at` holds the bucket of each row.
+template <class Key, class Index, class Key_at, class Rank_at>
+std::vector<std::array<std::size_t, 2>> sort_buckets(Key* keys, Index* corners, std::size_t rows, Key_at key_at,
+                                                     Rank_at rank_at) {
+  const std::size_t buckets = std::bit_floor(std::min<std::size_t>(rows >> 12, 1024)), blocks = 64;
+  std::vector<Key> splitters(16 * buckets);
+  std::uint64_t state = 0;
+  for (auto& key : splitters) key = key_at(((state += 0x9e3779b97f4a7c15) >> 16) % rows);
+  std::sort(splitters.begin(), splitters.end());
+  for (std::size_t b = 1; b < buckets; ++b) splitters[b - 1] = splitters[16 * b];
+  std::vector<std::size_t> slots(blocks * buckets);  // per block: rows of each bucket, then their next slot
+  tbb::parallel_for(std::size_t{0}, blocks, [&](std::size_t block) {
+    for (auto row = rows * block / blocks, end = rows * (block + 1) / blocks; row < end; ++row) {
+      const Key key = key_at(row);
+      std::size_t bucket = 0;  // the number of splitters below the key
+      for (auto half = buckets / 2; half; half /= 2) bucket += splitters[bucket + half - 1] < key ? half : 0;
+      ++slots[block * buckets + bucket];
+      rank_at(row) = static_cast<std::int32_t>(bucket);
+    }
+  });
+  std::vector<std::array<std::size_t, 2>> begin(buckets + 1);
+  for (std::size_t b = 0, first = 0; b < buckets; ++b) {
+    for (std::size_t block = 0; block < blocks; ++block) first += std::exchange(slots[block * buckets + b], first);
+    begin[b + 1][0] = first;
+  }
+  tbb::parallel_for(std::size_t{0}, blocks, [&](std::size_t block) {
+    for (auto row = rows * block / blocks, end = rows * (block + 1) / blocks; row < end; ++row) {
+      const auto target = slots[block * buckets + rank_at(row)]++;
+      keys[target] = key_at(row);
+      corners[target] = static_cast<Index>(row);
+    }
+  });
+  tbb::enumerable_thread_specific<Key_sorter<Key, Index>> sorters;
+  tbb::parallel_for(std::size_t{0}, buckets, [&](std::size_t b) {
+    const auto first = begin[b][0], last = begin[b + 1][0];
+    sorters.local().sort(keys + first, corners + first, last - first, 8 * sizeof(Key) - 8);
+    std::size_t runs = first < last;
+    for (auto i = first + 1; i < last; ++i) runs += keys[i] != keys[i - 1];
+    begin[b + 1][1] = runs;
+  });
+  for (std::size_t b = 0; b < buckets; ++b) begin[b + 1][1] += begin[b][1];
+  return begin;
+}
+#endif
+
+// Exact ranks of one parameter: sort (key, corner) once, then rank the runs of equal keys; the axis is the sorted
 // distinct coordinates.
 template <class T, class Index>
 void exact_axis(const std::vector<T>& values, std::size_t parameters, std::size_t parameter,
                 std::vector<std::int32_t>& ranks, std::vector<T>& axis) {
   using Key = decltype(order_key(T{}));
   const std::size_t rows = values.size() / parameters;
-  std::vector<Key> keys(rows);
-  std::vector<Index> corners(rows);
+  const auto keys = std::make_unique_for_overwrite<Key[]>(rows);
+  const auto corners = std::make_unique_for_overwrite<Index[]>(rows);
+  const auto coordinate = [=, data = values.data()](std::size_t row) { return data[row * parameters + parameter]; };
+  const auto key_at = [=](std::size_t row) { return order_key(coordinate(row)); };
+  const auto rank_at = [=, data = ranks.data()](std::size_t row) -> std::int32_t& {
+    return data[row * parameters + parameter];
+  };
+  const auto resize_axis = [&](std::size_t size) {
+    if (size > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
+      throw std::overflow_error("Coarsening axis exceeds int32 coordinates.");
+    axis.resize(size);
+  };
+#ifdef GUDHI_USE_TBB
+  // Four-byte keys and short axes have too few digits or rows to repay the split.
+  if constexpr (sizeof(Key) == 8)
+    if (rows >= std::size_t{1} << 20) {
+      const auto begin = sort_buckets(keys.get(), corners.get(), rows, key_at, rank_at);
+      resize_axis(begin.back()[1]);
+      tbb::parallel_for(std::size_t{0}, begin.size() - 1, [&](std::size_t b) {
+        const auto [first, rank] = begin[b];
+        const auto runs = rank_runs(keys.get() + first, corners.get() + first, begin[b + 1][0] - first, rank, rank_at);
+        for (std::size_t i = 0; i < runs; ++i) axis[rank + i] = coordinate(corners[first + i]);
+      });
+      return;
+    }
+#endif
   for (std::size_t row = 0; row < rows; ++row) {
-    keys[row] = order_key(values[row * parameters + parameter]);
+    keys[row] = key_at(row);
     corners[row] = static_cast<Index>(row);
   }
-  Key_sorter<Key, Index>{}.sort(keys.data(), corners.data(), rows, 8 * sizeof(Key) - 8);
-  axis.clear();
-  for (std::size_t first = 0, last = 0; first < rows; first = last) {
-    for (last = first + 1; last < rows && keys[last] == keys[first]; ++last);
-    if (axis.size() == static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
-      throw std::overflow_error("Coarsening axis exceeds int32 coordinates.");
-    axis.push_back(values[static_cast<std::size_t>(corners[first]) * parameters + parameter]);
-    const auto rank = static_cast<std::int32_t>(axis.size() - 1);
-    for (auto i = first; i < last; ++i) ranks[static_cast<std::size_t>(corners[i]) * parameters + parameter] = rank;
-  }
+  Key_sorter<Key, Index>{}.sort(keys.get(), corners.get(), rows, 8 * sizeof(Key) - 8);
+  resize_axis(rank_runs(keys.get(), corners.get(), rows, 0, rank_at));
+  for (std::size_t i = 0; i < axis.size(); ++i) axis[i] = coordinate(corners[i]);
 }
 }  // namespace detail::packed_storage
 
