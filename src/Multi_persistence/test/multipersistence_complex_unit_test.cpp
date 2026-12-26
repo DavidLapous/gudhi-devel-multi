@@ -8,7 +8,9 @@
  *      - YYYY/MM Author: Description of the modification
  */
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <numeric>
 #include <initializer_list>
@@ -364,6 +366,97 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_other, Fil, list_of_tested_variants)
   BOOST_CHECK(runtime_test::boundaries(cpxIncr2) == bc2);
   BOOST_CHECK(runtime_test::dimensions(cpxIncr2) == dc2);
   BOOST_CHECK(runtime_test::values<Fil>(cpxIncr2) == fc2);
+}
+
+BOOST_AUTO_TEST_CASE(nondecreasing_intersects_bifiltration_corners_in_cell_order) {
+  const auto low = std::numeric_limits<std::int64_t>::lowest();
+  const auto high = std::numeric_limits<std::int64_t>::max();
+  const runtime_test::Boundaries boundaries = {{1, 2}, {}, {}, {}, {1, 3}};
+  const runtime_test::Dimensions dimensions = {1, 0, 0, 0, 1};
+  std::vector<std::vector<std::vector<std::int64_t>>> grades = {
+      {{low, low}}, {{0, 8}, {2, 6}, {4, 3}, {8, 0}}, {{3, 7}, {4, 6}, {6, 2}, {high, 0}}, {}, {{0, 0}}};
+  const Multi_parameter_filtered_complex source(boundaries, dimensions, grades);
+  const auto repaired = source.nondecreasing();
+
+  // At x = 3 only the lower of the two maxima survives. At y = 6 both faces advance.
+  grades[0] = {{3, 7}, {4, 6}, {6, 3}, {8, 2}, {high, 0}};
+  grades[4].clear();
+  BOOST_CHECK(repaired == Multi_parameter_filtered_complex(boundaries, dimensions, grades));
+  BOOST_CHECK(repaired.shares_topology(source));
+  BOOST_CHECK(repaired.nondecreasing() == repaired);
+}
+
+using list_of_scalars = boost::mpl::list<std::int32_t, std::int64_t, float, double>;
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(nondecreasing_matches_cartesian_maxima_on_all_small_staircases, T, list_of_scalars) {
+  using Limits = std::numeric_limits<T>;
+  using Corners = std::vector<std::vector<T>>;
+  const T high = Limits::has_infinity ? Limits::infinity() : Limits::max();
+  const T low = Limits::has_infinity ? -high : Limits::lowest();
+  const std::array<T, 4> axis = {low, 0, 1, high};
+
+  // Every antichain of the 4 x 4 grid, the empty one included: pair increasing x with decreasing y.
+  std::vector<Corners> staircases;
+  for (unsigned xs = 0; xs < 16; ++xs)
+    for (unsigned ys = 0; ys < 16; ++ys) {
+      std::vector<T> x, y;
+      for (unsigned k = 0; k < 4; ++k) {
+        if (xs >> k & 1) x.push_back(axis[k]);
+        if (ys >> (3 - k) & 1) y.push_back(axis[3 - k]);
+      }
+      if (x.size() != y.size()) continue;
+      Corners corners;
+      for (std::size_t k = 0; k < x.size(); ++k) corners.push_back({x[k], y[k]});
+      staircases.push_back(corners);
+    }
+  const std::size_t count = staircases.size();
+  BOOST_REQUIRE_EQUAL(count, 70U);
+
+  const auto maxima = [](const Corners& a, const Corners& b) {
+    Corners out;
+    for (const auto& u : a)
+      for (const auto& v : b) out.push_back({std::max(u[0], v[0]), std::max(u[1], v[1])});
+    return out;
+  };
+  // Edges come before their vertices, so the repair order differs from the stable cell order.
+  const std::size_t edges = count * (count - 1) / 2;
+  runtime_test::Boundaries boundaries;
+  std::vector<Corners> grades, expected;
+  for (std::size_t i = 0; i < count; ++i)
+    for (std::size_t j = i + 1; j < count; ++j) {
+      boundaries.push_back({static_cast<I>(edges + i), static_cast<I>(edges + j)});
+      grades.push_back(staircases[(i + j) % count]);
+      expected.push_back(maxima(maxima(grades.back(), staircases[i]), staircases[j]));
+    }
+  runtime_test::Dimensions dimensions(edges, 1);
+  boundaries.resize(edges + count);
+  dimensions.resize(edges + count, 0);
+  grades.insert(grades.end(), staircases.begin(), staircases.end());
+  expected.insert(expected.end(), staircases.begin(), staircases.end());
+
+  // Publication sorts and minimizes the raw Cartesian maxima.
+  const auto repaired = Multi_parameter_filtered_complex(boundaries, dimensions, grades).nondecreasing();
+  BOOST_CHECK(repaired == Multi_parameter_filtered_complex(boundaries, dimensions, expected));
+  BOOST_CHECK(repaired.nondecreasing() == repaired);
+}
+
+BOOST_AUTO_TEST_CASE(nondecreasing_materializes_physical_degree_rips) {
+  using namespace Gudhi::multi_persistence;
+  Packed_grades grades;
+  grades.storage = Lifetime_storage::DegreeRips;
+  grades.num_parameters = 2;
+  grades.cell_count = 3;
+  grades.cell_corner_offsets = {0, 3, 5, 6};
+  grades.physical_values = std::vector<double>{0, 2, 4, 1, 3, 0};
+  grades.physical_second_starts = std::vector<double>{4, 3, 0};
+  grades.physical_second_steps = std::vector<double>{-2, -1, -1};
+  const auto source = Multi_parameter_filtered_complex::from_owned(Packed_topology{{0, 0, 0, 2}, {0, 1}, {0, 0, 1}},
+                                                                   std::move(grades));
+  const std::vector<std::vector<std::vector<double>>> expected = {
+      {{0, 4}, {2, 2}, {4, 0}}, {{1, 3}, {3, 2}}, {{1, 4}, {2, 3}, {3, 2}}};
+  const runtime_test::Boundaries boundaries = {{}, {}, {0, 1}};
+  const runtime_test::Dimensions dimensions = {0, 0, 1};
+  BOOST_CHECK(source.nondecreasing() == Multi_parameter_filtered_complex(boundaries, dimensions, expected));
 }
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(multi_complex_friend, Fil, list_of_tested_variants) {

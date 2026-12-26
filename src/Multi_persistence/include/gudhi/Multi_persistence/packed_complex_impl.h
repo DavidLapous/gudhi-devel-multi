@@ -581,6 +581,34 @@ void canonicalize_physical(Packed_grades& grades, std::vector<T>& values) {
   values.resize(checked_product(written, p));
 }
 
+// Corners of the intersection of two lifetimes: the pairwise maxima, up to dominated ones. For p == 2 the inputs must
+// be canonical (x strictly increasing, y strictly decreasing) and so is the output, in linear time.
+template <class T>
+void intersect_corners(std::span<const T> a, std::span<const T> b, std::size_t p, std::vector<T>& out) {
+  out.clear();
+  if (p != 2) {
+    const auto rows = a.size() / p;  // Positive: callers stop on an empty running intersection.
+    if (b.size() / p > out.max_size() / p / rows)
+      throw std::overflow_error("Lifetime intersection exceeds vector capacity.");
+    out.reserve(rows * b.size());
+    for (std::size_t i = 0; i < a.size(); i += p)
+      for (std::size_t j = 0; j < b.size(); j += p)
+        for (std::size_t k = 0; k < p; ++k) out.push_back(std::max(a[i + k], b[j + k]));
+    return;
+  }
+  for (std::size_t i = 0, j = 0; i < a.size() && j < b.size();) {
+    const T x = std::max(a[i], b[j]), y = std::max(a[i + 1], b[j + 1]);
+    // y strictly decreases between steps, so only an equal x can make the previous corner redundant.
+    if (!out.empty() && out[out.size() - 2] == x)
+      out.back() = y;
+    else
+      out.insert(out.end(), {x, y});
+    // A corner attaining y yields only dominated maxima with the later corners of the other list.
+    if (a[i + 1] == y) i += 2;
+    if (b[j + 1] == y) j += 2;
+  }
+}
+
 inline Packed_grades copy_grades(Grade_view view) {
   Packed_grades g;
   g.scalar = view.scalar;
@@ -1773,57 +1801,46 @@ inline Multi_parameter_filtered_complex Multi_parameter_filtered_complex::nondec
     for (auto j = dependent_offsets[order[i]]; j < dependent_offsets[order[i] + 1]; ++j)
       if (--indegree[dependents[j]] == 0) order.push_back(dependents[j]);
   if (order.size() != num_cells()) throw std::invalid_argument("Cannot repair lifetimes on cyclic incidence.");
-  auto repair = [&](auto& values, auto less) {
+  auto repair = [&](auto& values) {
     using T = typename std::remove_reference_t<decltype(values)>::value_type;
     const auto p = num_parameters();
+    if (!p) return;  // No corner to repair.
     if (!is_kcritical()) {
       for (auto cell : order)
         for (auto face : source_topology.boundary(cell))
           for (std::size_t j = 0; j < p; ++j)
-            if (less(values[cell * p + j], values[face * p + j])) values[cell * p + j] = values[face * p + j];
+            values[cell * p + j] = std::max(values[cell * p + j], values[face * p + j]);
       return;
     }
-    // Lifetime intersections require Cartesian maxima. Scratch is unpublished flat data,
-    // never a nested per-cell payload in the published representation.
-    std::vector<T> packed, scratch, intersection;
-    std::vector<Chain_offset> offsets(num_cells() + 1);
-    std::vector<T> repaired;
+    std::vector<T> scratch, intersection, repaired;
     repaired.reserve(values.size());
     std::vector<std::pair<std::size_t, std::size_t>> ranges(num_cells());
     for (auto cell : order) {
       auto [first, last] = corner_range(cell);
       scratch.assign(values.begin() + first * p, values.begin() + last * p);
       for (auto face : source_topology.boundary(cell)) {
-        intersection.clear();
+        if (scratch.empty()) break;
         const auto [begin, end] = ranges[face];
         const auto targets = std::span<const T>(repaired).subspan(begin, end - begin);
-        if (p && scratch.size() / p && targets.size() / p > intersection.max_size() / p / (scratch.size() / p))
-          throw std::overflow_error("Lifetime intersection exceeds vector capacity.");
-        intersection.reserve((p ? scratch.size() / p : 0) * targets.size());
-        for (std::size_t a = 0; a < scratch.size(); a += p)
-          for (std::size_t b = 0; b < targets.size(); b += p)
-            for (std::size_t j = 0; j < p; ++j)
-              intersection.push_back(less(scratch[a + j], targets[b + j]) ? targets[b + j] : scratch[a + j]);
+        detail::packed_storage::intersect_corners<T>(scratch, targets, p, intersection);
         scratch.swap(intersection);
       }
       const auto begin = repaired.size();
       repaired.insert(repaired.end(), scratch.begin(), scratch.end());
       ranges[cell] = {begin, repaired.size()};
     }
-    packed.reserve(repaired.size());
+    // Repack from topological to stable cell order.
+    auto& offsets = replacement.cell_corner_offsets;
+    values.clear();
+    values.reserve(repaired.size());
     for (std::size_t cell = 0; cell < num_cells(); ++cell) {
-      offsets[cell] = p ? packed.size() / p : 0;
+      offsets[cell] = values.size() / p;
       const auto [first, last] = ranges[cell];
-      packed.insert(packed.end(), repaired.begin() + first, repaired.begin() + last);
+      values.insert(values.end(), repaired.begin() + first, repaired.begin() + last);
     }
-    offsets[num_cells()] = p ? packed.size() / p : 0;
-    values = std::move(packed);
-    replacement.cell_corner_offsets = std::move(offsets);
+    offsets[num_cells()] = values.size() / p;
   };
-  if (grades_->encoding == Grade_encoding::Indexed)
-    repair(replacement.grade_indices, detail::packed_storage::code_less);
-  else
-    std::visit([&](auto& data) { repair(data, [](auto a, auto b) { return a < b; }); }, replacement.physical_values);
+  std::visit(repair, replacement.physical_values);
   return Multi_parameter_filtered_complex(topology_,
                                           detail::packed_storage::publish_grades(std::move(replacement), *topology_));
 }
