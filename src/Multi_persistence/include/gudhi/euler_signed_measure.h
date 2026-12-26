@@ -137,8 +137,8 @@ inline void _get_euler_surface(const Tensor<T> &out, const FilteredComplex &cpx,
       bool inGrid = true;
       for (std::size_t p = 0; p < fil.num_parameters() && inGrid; ++p) {
         const auto c = fil(0, p);
-        inGrid = c >= 0 && c < static_cast<std::remove_cvref_t<decltype(c)>>(out.extent(p));
-        if (inGrid) coordinates[p] = static_cast<typename Tensor<T>::index_type>(c);
+        inGrid = c < static_cast<std::remove_cvref_t<decltype(c)>>(out.extent(p));
+        if (inGrid) coordinates[p] = c > 0 ? static_cast<typename Tensor<T>::index_type>(c) : 0;
       }
       if (inGrid) out[coordinates] += sign;
     } else {

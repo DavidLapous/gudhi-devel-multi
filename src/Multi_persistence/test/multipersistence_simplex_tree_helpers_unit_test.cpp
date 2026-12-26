@@ -10,6 +10,8 @@
 
 #include <array>
 #include <initializer_list>
+#include <limits>
+#include <vector>
 
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE "multi_persistence"
@@ -18,6 +20,7 @@
 
 #include "runtime_test_fixtures.h"
 #include <gudhi/Simplex_tree.h>
+#include <gudhi/euler_signed_measure.h>
 #include <gudhi/multi_simplex_tree_helpers.h>
 #include <gudhi/Multi_filtration/Flat_array_filtration.h>
 #include <gudhi/Multi_parameter_filtration_value.h>
@@ -78,6 +81,20 @@ BOOST_AUTO_TEST_CASE(multi_simplex_tree_helpers) {
   Multi_tree<float> test2 =
       make_multi_dimensional<Multi_options<float>>(std_st, std::initializer_list<float>{0, 3, 2}, 1);
   BOOST_CHECK(test2 == proj_multi_st);
+}
+
+BOOST_AUTO_TEST_CASE(euler_signed_measure_grid_bounds) {
+  Multi_tree<double> st;
+  const double inf = std::numeric_limits<double>::infinity();
+  st.insert_simplex({0}, std::initializer_list<double>{-inf, 1});
+  st.insert_simplex({1}, std::initializer_list<double>{-2, 1});
+  st.insert_simplex({2}, std::initializer_list<double>{-inf, 2});
+  st.insert_simplex({3}, std::initializer_list<double>{0, inf});
+  st.set_num_parameters(2);
+
+  const auto sm = Gudhi::multi_persistence::get_euler_signed_measure<int, int>(st, std::vector<int>{2, 2}, false);
+  BOOST_CHECK((sm.coordinates == std::vector<int>{0, 1}));
+  BOOST_CHECK((sm.values == std::vector<int>{2}));
 }
 
 BOOST_AUTO_TEST_CASE(common_complex_simplex_tree_roundtrip) {
