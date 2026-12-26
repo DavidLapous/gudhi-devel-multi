@@ -12,6 +12,9 @@ gudhi_add_boost_test(Multi_persistence_simplex_tree_helpers_unit_test)
 add_executable_with_targets(Multi_persistence_complex_unit_test multipersistence_complex_unit_test.cpp TBB::tbb)
 gudhi_add_boost_test(Multi_persistence_complex_unit_test)
 
+add_executable_with_targets(Multi_persistence_filtration_domination_unit_test multipersistence_filtration_domination_unit_test.cpp TBB::tbb)
+gudhi_add_boost_test(Multi_persistence_filtration_domination_unit_test)
+
 add_executable_with_targets(Multi_persistence_projective_cover_kernel_unit_test multipersistence_projective_cover_kernel_unit_test.cpp TBB::tbb)
 gudhi_add_boost_test(Multi_persistence_projective_cover_kernel_unit_test)
 
@@ -39,7 +42,7 @@ gudhi_add_boost_test(Multi_persistence_mma_unit_test)
 # The packed runtime is header-only: each consumer compiles only the backends it constructs. It requires C++20;
 # TBB stays optional (add_executable_with_targets links it only when found).
 foreach(consumer IN ITEMS
-    simplex_tree_helpers complex projective_cover_kernel persistence_interface
+    simplex_tree_helpers complex filtration_domination projective_cover_kernel persistence_interface
     slicer build_slicer_helpers batch_slice_helpers module mma)
   if(TARGET Multi_persistence_${consumer}_unit_test)
     target_compile_features(Multi_persistence_${consumer}_unit_test PRIVATE cxx_std_20)
