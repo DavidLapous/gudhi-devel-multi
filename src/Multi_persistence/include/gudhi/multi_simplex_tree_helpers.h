@@ -18,20 +18,25 @@
  * and @ref Gudhi::multi_persistence::fill_axis_with_lowerstar.
  */
 
-#ifndef MP_MULTI_SIMPLEX_TREE_HELPERS_H_
-#define MP_MULTI_SIMPLEX_TREE_HELPERS_H_
+#ifndef GUDHI_MP_MULTI_SIMPLEX_TREE_HELPERS_H_
+#define GUDHI_MP_MULTI_SIMPLEX_TREE_HELPERS_H_
 
 #include <cstddef>
 #include <type_traits>
 #include <stdexcept>
 
+#ifdef GUDHI_USE_TBB
+#include <oneapi/tbb/parallel_for.h>
+#endif
+
 #include <gudhi/Debug_utils.h>
 #include <gudhi/Simplex_tree.h>
 #include <gudhi/Simplex_tree/simplex_tree_options.h>
 #include <gudhi/Multi_filtration/multi_filtration_utils.h>
+#include <gudhi/Multi_filtration/Degree_bifiltration.h>
 #include <gudhi/Multi_parameter_filtered_complex.h>
 #include <gudhi/Multi_persistence/Line.h>
-#include <gudhi/Multi_persistence/utils.h>
+#include <gudhi/Multi_persistence/complex_helpers.h>
 
 namespace Gudhi {
 namespace multi_persistence {
@@ -73,7 +78,7 @@ struct Simplex_tree_options_multidimensional_filtration : Simplex_tree_options_d
  * @param dimension Dimension index to which the filtration values should be projected onto.
  */
 template <class MultiDimSimplexTreeOptions, class OneDimSimplexTree>
-Simplex_tree<MultiDimSimplexTreeOptions> make_multi_dimensional(
+inline Simplex_tree<MultiDimSimplexTreeOptions> make_multi_dimensional(
     const OneDimSimplexTree &st, const typename MultiDimSimplexTreeOptions::Filtration_value &default_value,
     const std::size_t dimension = 0) {
   using OneDimF = typename OneDimSimplexTree::Options::Filtration_value;
@@ -122,8 +127,8 @@ Simplex_tree<MultiDimSimplexTreeOptions> make_multi_dimensional(
  * @param dimension Dimension index in the first generator to project.
  */
 template <class OneDimSimplexTreeOptions, class MultiDimSimplexTree>
-Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimplexTree &st,
-                                                            const std::size_t dimension = 0) {
+inline Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimplexTree &st,
+                                                                   const std::size_t dimension = 0) {
   using OneDimF = typename OneDimSimplexTreeOptions::Filtration_value;
   using MultiDimF = typename MultiDimSimplexTree::Options::Filtration_value;
 
@@ -151,7 +156,7 @@ Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimple
  * All simplices are copied from the multi-dimensional simplex tree \f$ st \f$ to the one-dimensional simplex tree
  * \f$ st_one \f$. All filtration values of \f$ st_one \f$ are initialized with the element value at the intersection
  * point of the given line and the cone spanned by the corresponding multi-dimensional filtration value in \f$ st \f$.
- * 
+ *
  * @tparam OneDimSimplexTreeOptions Options for the one-dimensional simplex tree. Should follow the
  * @ref SimplexTreeOptions concept.
  * @tparam MultiDimSimplexTree Type of the multi-dimensional @ref Gudhi::Simplex_tree. It has to define a
@@ -167,8 +172,8 @@ Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimple
  */
 template <class OneDimSimplexTreeOptions, class MultiDimSimplexTree,
           typename U = typename MultiDimSimplexTree::Filtration_value::value_type>
-Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimplexTree &st, const Line<U> line,
-                                                            const std::size_t dimension = 0) {
+inline Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimplexTree &st, const Line<U> line,
+                                                                   const std::size_t dimension = 0) {
   using OneDimF = typename OneDimSimplexTreeOptions::Filtration_value;
   using MultiDimF = typename MultiDimSimplexTree::Options::Filtration_value;
 
@@ -192,8 +197,9 @@ Simplex_tree<OneDimSimplexTreeOptions> make_one_dimensional(const MultiDimSimple
 namespace detail {
 
 template <class SimplexTreeOptions, typename Index, class MultiFiltrationValue, typename I, typename D, class F>
-void _insert_simplices(const std::vector<std::vector<Index>> &simplices, int numParam,
-                       const Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> &cpx, F &&insert_simplex) {
+inline void _insert_simplices(const std::vector<std::vector<Index>> &simplices, int numParam,
+                              const Multi_parameter_filtered_complex<MultiFiltrationValue, I, D> &cpx,
+                              F &&insert_simplex) {
   using ST = Simplex_tree<SimplexTreeOptions>;
   for (std::size_t i = 0; i < simplices.size(); ++i) {
     auto &f_i = cpx.get_filtration_values()[i];
@@ -219,10 +225,9 @@ void _insert_simplices(const std::vector<std::vector<Index>> &simplices, int num
 
 }  // namespace detail
 
-// TODO: unit test
 /**
  * @brief Constructs a multi-parameter filtered simplex tree from the given complex.
- * 
+ *
  * @tparam SimplexTreeOptions Options of the @ref Gudhi::Simplex_tree to construct.
  * @tparam MultiFiltrationValue First template argument of
  * @ref Gudhi::multi_persistence::Multi_parameter_filtered_complex. Must be convertible into
@@ -249,7 +254,7 @@ inline Simplex_tree<SimplexTreeOptions> build_simplex_tree_from_complex(
 
   const auto numberOfSimplices = cpx.get_number_of_cycle_generators();
   ST st;
-  st.set_num_parameters(cpx.num_parameters());
+  st.set_num_parameters(numParam < 0 ? cpx.num_parameters() : numParam);
 
   if (numberOfSimplices == 0) return st;
 
@@ -260,19 +265,25 @@ inline Simplex_tree<SimplexTreeOptions> build_simplex_tree_from_complex(
         simplices, numParam, cpx,
         [&st](const std::vector<Index> &s, const typename ST::Filtration_value &f) { st.insert_simplex(s, f); });
   } else {
+    // TODO: or would it be faster to just order the complex instead?
     std::vector<std::vector<Index>> simplices =
         get_vertices_from_boundaries<Index>(cpx.get_boundaries(), cpx.get_dimensions(), maxDim);
     detail::_insert_simplices<SimplexTreeOptions>(
         simplices, numParam, cpx, [&st](const std::vector<Index> &s, const typename ST::Filtration_value &f) {
           // if out of scope of maxDim, the simplex is empty
-          if (!s.empty()) st.insert_simplex_and_subfaces(ST::Filtration_maintenance::IGNORE_VALIDITY, s, f);
+          if (!s.empty()) {
+            auto sh = st.find(s);  // should be better than a systematic unify/intersect of f (?)
+            if (sh == ST::null_simplex())
+              st.insert_simplex_and_subfaces(ST::Filtration_maintenance::IGNORE_VALIDITY, s, f);
+            else
+              st.get_filtration_value(sh) = f;
+          }
         });
   }
 
   return st;
 }
 
-// TODO: unit test
 /**
  * @brief Fills the values at given parameter of the first generator of all filtration values in the given simplex tree
  * with a lower star filtration generated from the given vertex filtration values.
@@ -288,7 +299,8 @@ inline Simplex_tree<SimplexTreeOptions> build_simplex_tree_from_complex(
  * @param axis Parameter to fill with the lower star filtration.
  */
 template <class MultiDimSimplexTree, class RandomAccessRange>
-void fill_axis_with_lowerstar(MultiDimSimplexTree &st, const RandomAccessRange &vertexFiltration, std::size_t axis) {
+inline void fill_axis_with_lowerstar(MultiDimSimplexTree &st, const RandomAccessRange &vertexFiltration,
+                                     std::size_t axis) {
   using T = typename MultiDimSimplexTree::Filtration_value::value_type;
   for (auto sh : st.complex_simplex_range()) {
     auto &current_birth = st.get_filtration_value(sh);
@@ -305,11 +317,10 @@ void fill_axis_with_lowerstar(MultiDimSimplexTree &st, const RandomAccessRange &
   }
 }
 
-// TODO: unit test
 /**
  * @brief Fills the values at given parameter of the first generator of all filtration values in the given simplex tree
  * with a lower star filtration generated from the given distance matrix.
- * 
+ *
  * @tparam MultiDimSimplexTree Type of the multi-dimensional @ref Gudhi::Simplex_tree. It has to define a
  * @ref FiltrationValue with the additional methods: `num_parameters()` which returns the number of parameters,
  * and `operator(g, p)` which returns the value of the \f$ p^{th} \f$ element of the \f$ g^{th} \f$ generator.
@@ -324,9 +335,9 @@ void fill_axis_with_lowerstar(MultiDimSimplexTree &st, const RandomAccessRange &
  * @param axis Parameter to fill with the lower star filtration.
  */
 template <class MultiDimSimplexTree, class RandomAccess2DRange>
-void fill_axis_with_distance_matrix(MultiDimSimplexTree &st, const RandomAccess2DRange &distanceMatrix,
-                                    typename MultiDimSimplexTree::Filtration_value::value_type vertexValue,
-                                    std::size_t axis) {
+inline void fill_axis_with_distance_matrix(MultiDimSimplexTree &st, const RandomAccess2DRange &distanceMatrix,
+                                           typename MultiDimSimplexTree::Filtration_value::value_type vertexValue,
+                                           std::size_t axis) {
   using T = typename MultiDimSimplexTree::Filtration_value::value_type;
   for (auto sh : st.complex_simplex_range()) {
     auto &current_birth = st.get_filtration_value(sh);
@@ -350,7 +361,90 @@ void fill_axis_with_distance_matrix(MultiDimSimplexTree &st, const RandomAccess2
   }
 }
 
+template <class DegreeRipsBiFilSimplexTree, class OneDimSimplexTree, class RandomAccessRange>
+inline DegreeRipsBiFilSimplexTree build_degree_filtration(const OneDimSimplexTree &st,
+                                                          const RandomAccessRange &degrees) {
+  using F = typename DegreeRipsBiFilSimplexTree::Filtration_value;
+  using T = typename F::value_type;
+  static_assert(std::is_same_v<typename F::Storage_policy, Gudhi::multi_filtration::Degree_bifiltration<T>>,
+                "Resulting simplex tree must have `Degree_bifiltration` as filtration value storage policy.");
+
+  GUDHI_CHECK(st.dimension() == 1,
+              std::invalid_argument("Degree filtration has to be build on a 1-dimensional complex."));
+
+  const std::size_t numGen = degrees.size();
+  const std::size_t numVertices = st.num_vertices();
+
+  std::size_t maxDeg = 0;
+  for (auto d : degrees) {
+    GUDHI_CHECK(d >= 0, std::invalid_argument("Degrees have to be positive."));
+    maxDeg = std::max(maxDeg, static_cast<std::size_t>(d));
+  }
+
+  DegreeRipsBiFilSimplexTree out = make_multi_dimensional<typename DegreeRipsBiFilSimplexTree::Options>(st, {0, 0});
+
+  // Flat storage of the filtration values of all cells incident to each vertex.
+  // After sorting, row[0] is the vertex value and row[d] is the filtration of its d-th incident edge
+  // (monotonously increasing filtration assumed).
+  // Assumes vertex labels are contiguous in [0, numVertices).
+  std::vector<std::size_t> offsets(numVertices + 1, 0);
+  for (auto sh : st.complex_simplex_range())
+    for (auto v : st.simplex_vertex_range(sh)) ++offsets[static_cast<std::size_t>(v) + 1];
+  std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+
+  std::vector<T> flatEdgeFiltrationOfNodes(offsets.back());
+  {
+    std::vector<std::size_t> pos(offsets.begin(), offsets.end() - 1);
+    for (auto sh : st.complex_simplex_range()) {
+      const T fil = static_cast<T>(st.filtration(sh));
+      for (std::size_t v : st.simplex_vertex_range(sh)) flatEdgeFiltrationOfNodes[pos[v]++] = fil;
+    }
+  }
+
+  // Per-vertex, per-degree filtration values, in reversed degree order
+  // (to obtain "at most degree i" instead of "at least degree i").
+  std::vector<T> perDegree(numVertices * numGen);
+  auto fill_per_degree = [&](std::size_t i) {
+    auto b = flatEdgeFiltrationOfNodes.begin() + offsets[i];
+    auto e = flatEdgeFiltrationOfNodes.begin() + offsets[i + 1];
+    const std::size_t n = static_cast<std::size_t>(e - b);
+    const std::size_t k = std::min(n, maxDeg + 1);
+    if (k == n)
+      std::sort(b, e);
+    else
+      std::partial_sort(b, b + k, e);
+
+    T *row = &perDegree[i * numGen];
+    for (std::size_t g = 0; g < numGen; ++g) {
+      const std::size_t d = static_cast<std::size_t>(degrees[g]);
+      row[numGen - 1 - g] = (d < n) ? b[d] : F::T_inf;
+    }
+  };
+
+#ifdef GUDHI_USE_TBB
+  tbb::parallel_for(std::size_t{0}, numVertices, fill_per_degree);
+#else
+  for (std::size_t i = 0; i < numVertices; ++i) {
+    fill_per_degree(i);
+  }
+#endif
+
+  // Fill the output.
+  for (auto sh : out.complex_simplex_range()) {
+    auto &f = out.get_filtration_value(sh);
+    const T originalFil = f(0, 0);
+    f.set_num_generators(numGen);
+    for (std::size_t g = 0; g < numGen; ++g) f(g, 0) = originalFil;
+    for (auto v : out.simplex_vertex_range(sh)) {
+      const T *row = &perDegree[static_cast<std::size_t>(v) * numGen];
+      for (std::size_t g = 0; g < numGen; ++g) f(g, 0) = std::max(f(g, 0), row[g]);
+    }
+  }
+
+  return out;
+}
+
 }  // namespace multi_persistence
 }  // namespace Gudhi
 
-#endif  // MP_MULTI_SIMPLEX_TREE_HELPERS_H_
+#endif  // GUDHI_MP_MULTI_SIMPLEX_TREE_HELPERS_H_

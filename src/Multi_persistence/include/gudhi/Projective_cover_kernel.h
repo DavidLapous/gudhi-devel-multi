@@ -15,8 +15,8 @@
  * @brief Contains the @ref Gudhi::multi_persistence::Projective_cover_kernel class.
  */
 
-#ifndef MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
-#define MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
+#ifndef GUDHI_MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
+#define GUDHI_MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
 
 #include <stdexcept>  //std::invalid_argument, std::runtime_error
 #include <utility>    //std::move
@@ -24,7 +24,7 @@
 #include <set>
 
 #include <gudhi/Debug_utils.h>
-#include <gudhi/Multi_parameter_filtered_complex.h>
+#include <gudhi/Multi_parameter_filtration_value.h>
 #include <gudhi/Matrix.h>
 
 namespace Gudhi {
@@ -71,7 +71,7 @@ class Projective_cover_kernel {
    * @param dim Dimension for which to compute the kernel.
    */
   Projective_cover_kernel(const Complex &complex, Dimension dim) {
-    using namespace Gudhi::multi_filtration;
+    using Gudhi::multi_filtration::is_less_or_equal_than_lexicographically;
 
     if (complex.num_parameters() != 2) throw std::invalid_argument("Only available for 2-parameter modules.");
     if (!complex.is_ordered_by_dimension()) throw std::invalid_argument("Complex has to be ordered by dimension.");
@@ -345,4 +345,4 @@ class Projective_cover_kernel {
 }  // namespace multi_persistence
 }  // namespace Gudhi
 
-#endif  // MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
+#endif  // GUDHI_MP_PROJECTIVE_COVER_KERNEL_H_INCLUDED
